@@ -1,0 +1,24 @@
+/build/
+/build_pc/
+/data_out/
+/w/
+/.pylib/
+/local.env
+__pycache__/
+# no game or Sony files in this repository
+*.pak
+*.utoc
+*.ucas
+*.uasset
+*.ubulk
+*.umap
+*.ufont
+*.pktx
+*.mp4
+*.bin
+*.dat
+*.suprx
+*.exe
+*.vpk
+*.log
+/.gerado-por-make_release
