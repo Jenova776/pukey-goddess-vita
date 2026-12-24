@@ -25,7 +25,8 @@ The ooz repository has no license file; the header of `kraken.cpp` applies. `bit
 | taiHEN (stub) | MIT | project page on GitHub |
 | newlib, libgcc/libstdc++, VitaSDK stubs | those of VitaSDK | not checked one by one |
 
-PC only, not redistributed: FFmpeg, fontTools, Pillow, HarfBuzz, MSYS2.
+PC only, not in this repository: FFmpeg, fontTools, Pillow, HarfBuzz, MSYS2. The ready-to-use converter ZIP does include Python, fontTools, FFmpeg and
+HarfBuzz; see `app/licenses/SOURCES.txt` in it.
 
 ## Compatibility
 

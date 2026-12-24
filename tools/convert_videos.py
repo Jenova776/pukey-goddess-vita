@@ -42,7 +42,7 @@ def convert(pak, path, off, size, force):
     rel = path[len(PREFIX):]
     dst = os.path.join(OUT, rel.replace("/", os.sep))
     if os.path.exists(dst) and not force:
-        return rel, "ja existe", 0
+        return rel, "already there", 0
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     tmp = os.path.join(TMP, rel.replace("/", "_"))
     with open(pak, "rb") as f, open(tmp, "wb") as o:
@@ -65,9 +65,9 @@ def convert(pak, path, off, size, force):
     r = subprocess.run(cmd, capture_output=True, text=True)
     os.remove(tmp)
     if r.returncode != 0:
-        return rel, "ERRO: " + r.stderr.strip()[:300], 0
+        return rel, "ERROR: " + r.stderr.strip()[:300], 0
     os.replace(part, dst)
-    return rel, f"ok {os.path.getsize(dst) / 1048576:.1f} MB em {time.time() - t0:.0f}s", os.path.getsize(dst)
+    return rel, f"ok {os.path.getsize(dst) / 1048576:.1f} MB in {time.time() - t0:.0f}s", os.path.getsize(dst)
 
 
 def main():

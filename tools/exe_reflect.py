@@ -18,10 +18,9 @@ Estruturas (verificadas byte a byte neste exe):
 - Z_Construct_UClass_X / Z_Construct_UScriptStruct_X fazem lea do seu Params: e assim que se acha o super.
 """
 import json
+import re
 import struct
 import sys
-
-import numpy as np
 
 from exe_pe import PE
 
@@ -42,7 +41,12 @@ class Reflect:
     def qwords(self, sec):
         _, va, vsize, roff, rsize = sec
         n = min(vsize, rsize) // 8
-        return va, np.frombuffer(self.pe.b, dtype="<u8", count=n, offset=roff)
+        q = memoryview(self.pe.b[roff:roff + 8 * n]).cast("Q")
+        # um byte por ponteiro: t .text, r .rdata, d .data, z nulo, "." outro; os padroes sao procurados com regex
+        t0, t1, r0, r1, d0, d1 = self.lim
+        kind = bytes(122 if not v else 46 if v < t0 or v >= self.top else 116 if v < t1 else 114 if r0 <= v < r1 else
+                     100 if d0 <= v < d1 else 46 for v in q)
+        return va, q, kind
 
     def u64(self, va):
         return self.pe.u64(va)
@@ -94,38 +98,29 @@ class Reflect:
         t0, t1 = self.text[1], self.text[1] + self.text[2]
         r0, r1 = self.rdata[1], self.rdata[1] + self.rdata[2]
         d0, d1 = self.data[1], self.data[1] + self.data[2]
+        assert t0 < t1 <= min(r0, d0), 'ordem das secoes'
+        self.lim, self.top = (t0, t1, r0, r1, d0, d1), max(r1, d1)
         secs = [self.qwords(self.rdata), self.qwords(self.data)]
 
         # registros: [func .text][nome .rdata][info .data]
         self.func_name = {}      # StaticClass -> nome sem prefixo
-        for base, q in secs:
-            in_t = (q >= t0) & (q < t1)
-            in_r = (q >= r0) & (q < r1)
-            in_d = (q >= d0) & (q < d1)
-            cand = np.nonzero(in_r[1:-1] & in_t[:-2] & in_d[2:])[0] + 1
-            for i in cand:
+        for base, q, kind in secs:
+            for m in re.finditer(b"(?=trd)", kind):
+                i = m.start() + 1
                 name = self.wstr(int(q[i]))
                 if not name or len(name) < 2:
                     continue
                 if name[0] in "UA" and name[1].isupper():
                     self.func_name.setdefault(int(q[i - 1]), name[1:])
-        print(f"registros de classe: {len(self.func_name)}", file=sys.stderr)
+        print(f"class records: {len(self.func_name)}", file=sys.stderr)
 
-        funcs = np.array(sorted(self.func_name), dtype="<u8")
         self.class_params = {}   # va -> nome
         self.struct_params = {}
-        for base, q in secs:
-            in_t = (q >= t0) & (q < t1)
-            in_r = (q >= r0) & (q < r1)
-            in_d = (q >= d0) & (q < d1)
-            ptr = in_r | in_d
-            z = q == 0
+        for base, q, kind in secs:
             # FClassParams
-            hit = np.nonzero(np.isin(q[:-8], funcs))[0]
-            for i in hit:
-                if not (z[i + 1] or in_r[i + 1]) or not ptr[i + 2] or not (in_d[i + 3] or z[i + 3]):
-                    continue
-                if not (z[i + 4] or ptr[i + 4]) or not (z[i + 5] or ptr[i + 5]) or not (z[i + 6] or ptr[i + 6]):
+            for m in re.finditer(b"(?=t[zr][rd][dz][zrd][zrd][zrd].)", kind, re.S):
+                i = m.start()
+                if q[i] not in self.func_name:
                     continue
                 bits = int(q[i + 7]) & 0xFFFFFFFF
                 ndeps, nprops = bits & 0xF, (bits >> 15) & 0x7FF
@@ -135,9 +130,8 @@ class Reflect:
                     continue
                 self.class_params[base + int(i) * 8] = self.func_name[int(q[i])]
             # FStructParams: Outer .text, Super .text|0, Ops .text|0, Name, PropArray|0, u16 n, u16 size, u8 align
-            sc = np.nonzero(in_t[:-6] & (in_t[1:-5] | z[1:-5]) & (in_t[2:-4] | z[2:-4]) & in_r[3:-3]
-                            & (ptr[4:-2] | z[4:-2]))[0]
-            for i in sc:
+            for m in re.finditer(b"(?=t[tz][tz]r[rdz].)", kind, re.S):
+                i = m.start()
                 w = int(q[i + 5])
                 nprops, sizeof, align = w & 0xFFFF, (w >> 16) & 0xFFFF, (w >> 32) & 0xFF
                 if align not in (1, 2, 4, 8, 16, 32, 64) or sizeof == 0 or nprops > 2000:
@@ -277,8 +271,8 @@ def main():
     st_ok = sum(1 for c in out["structs"].values() if c["super"])
     unres = sum(1 for c in list(out["classes"].values()) + list(out["structs"].values()) for p in c["props"]
                 if p["type"] == "Struct" and not p.get("struct"))
-    print(f"classes {len(out['classes'])} (com super: {sup_ok}), structs {len(out['structs'])} (com super: {st_ok}),"
-          f" props Struct sem tipo: {unres}", file=sys.stderr)
+    print(f"classes {len(out['classes'])} (with super: {sup_ok}), structs {len(out['structs'])} (with super: {st_ok}),"
+          f" Struct props without type: {unres}", file=sys.stderr)
     with open(sys.argv[2], "w", encoding="utf-8") as f:
         json.dump(out, f, indent=0)
 

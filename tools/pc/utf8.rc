@@ -1,0 +1,2 @@
+/* argv e fopen em UTF-8 (Windows 10 1903+): pastas com acento */
+1 24 "tools/pc/utf8.manifest"

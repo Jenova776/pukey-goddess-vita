@@ -77,9 +77,18 @@ def find_msys2(path=None):
     return None
 
 
-def find_ffmpeg(path=None):
+def bin_dir():
+    """Pasta com ffmpeg.exe e libharfbuzz-0.dll: bin/ do pacote pronto (tools/make_package.py) ou a do MSYS2."""
+    p = os.path.join(ROOT, "bin")
+    if os.path.exists(os.path.join(p, "ffmpeg.exe")):
+        return p
     m = find_msys2()
-    for c in (path, os.environ.get("PK_FFMPEG"), shutil.which("ffmpeg"), m and m + "/ucrt64/bin/ffmpeg.exe"):
+    return m + "/ucrt64/bin" if m else None
+
+
+def find_ffmpeg(path=None):
+    m = bin_dir()
+    for c in (path, os.environ.get("PK_FFMPEG"), os.path.join(ROOT, "bin", "ffmpeg.exe"), shutil.which("ffmpeg"), m and m + "/ffmpeg.exe"):
         if c and os.path.exists(c):
             return c
     return None

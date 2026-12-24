@@ -15,6 +15,7 @@ Nothing produced here may be redistributed: it all derives from the game files.
   --adopt         accept files already in the output (made before this script) after checking them
   --vita FOLDER   where to build the folder to copy (default: copy_to_vita next to --out)
   --vpk FILE      VPK to put in it (default: pukey_vita.vpk in the repository root or in build/, if there is one)
+  --ask           if the game is not found, ask for its folder; open the finished folder at the end (used by Convert.bat)
   --filter TEXT   only textures/videos whose path contains TEXT (for testing; the stage is not marked as ready)
 
 Needs: Windows, MSYS2 (UCRT64) with gcc, ffmpeg and harfbuzz, Python 3.9+ with fontTools. Paths: tools/pk_paths.py and local.env.example."""
@@ -143,7 +144,7 @@ class Conv:
         os.replace(self.schema + ".part", self.schema)
 
     def do_tex(self):
-        self.exe("tex_convert", self.utoc, self.out, "1024", *([self.a.filter] if self.a.filter else []), keep="convertidas")
+        self.exe("tex_convert", self.utoc, self.out, "1024", *([self.a.filter] if self.a.filter else []), keep="^converted=")
 
     def do_video(self):
         self.py("convert_videos.py", "--pak", self.pak, "--out", self.out, "--jobs", str(self.a.jobs),
@@ -153,7 +154,7 @@ class Conv:
         self.py("convert_fonts.py", "--game", self.paks, "--out", self.out + "/Font")
 
     def do_lang(self):
-        if not self.msys or not glob.glob(self.msys + "/ucrt64/bin/libharfbuzz-0.dll"):
+        if not os.path.exists((pk_paths.bin_dir() or "") + "/libharfbuzz-0.dll"):
             raise Fail("the MSYS2 HarfBuzz package is missing: pacman -S mingw-w64-ucrt-x86_64-harfbuzz")
         for f in ("PK_SCHEMA_JSON", "PK_SCRIPT_OBJECTS"):
             if not os.path.exists(self.env[f]):   # comes from the schema stage; may have been deleted, or the output adopted
@@ -457,12 +458,22 @@ def main():
     ap.add_argument("--vpk", default="")
     ap.add_argument("--jobs", type=int, default=3, help="videos at the same time")
     ap.add_argument("--threads", type=int, default=max(1, (os.cpu_count() or 4) - 2), help="processors used by the vis stage")
-    for x in ("list", "check", "force", "adopt", "compute-vis"):
+    for x in ("list", "check", "force", "adopt", "compute-vis", "ask"):
         ap.add_argument("--" + x, action="store_true")
     a = ap.parse_args()
     only, skip = pick(a.only, "--only"), pick(a.skip, "--skip")
 
     paks = pk_paths.find_paks(a.game)
+    while a.ask and not paks:
+        print(f"Game not found{' in ' + a.game if a.game else ' in your Steam libraries'}.\n"
+              f"Drag the game folder ({NAME}) into this window and press Enter (or just Enter to quit):")
+        try:
+            a.game = input("> ").strip().strip('"')
+        except EOFError:
+            a.game = ""
+        if not a.game:
+            break
+        paks = pk_paths.find_paks(a.game)
     if not paks:
         sys.exit(f"[ERROR] game not found{' in ' + a.game if a.game else ' in the Steam libraries'}. Use --game with the folder that has "
                  f"{NAME}.exe; it must contain {pk_paths.SUB_PAKS}/{PAK_FILES[1]}")
@@ -475,7 +486,7 @@ def main():
         sys.exit(f"[ERROR] VPK not found: {a.vpk}")
     vpk = a.vpk or next((p for p in (ROOT + "/pukey_vita.vpk", ROOT + "/build/pukey_vita.vpk") if os.path.isfile(p)), "")
     for p in (paks, out, ROOT):
-        if not p.isascii():
+        if not p.isascii() and sys.getwindowsversion().build < 18362:   # tools/pc/utf8.manifest needs Windows 10 1903
             sys.exit(f"[ERROR] path with non-ASCII characters: {p}\n       the C converters cannot open it; use an ASCII-only folder")
     if os.path.normcase(out).startswith(os.path.normcase(os.path.dirname(os.path.dirname(os.path.normpath(paks))))):
         sys.exit("[ERROR] the output cannot be inside the game folder")
@@ -548,6 +559,8 @@ def main():
     print(f"\ndone: {n} files, {mb:.0f} MB in\n\n  {os.path.normpath(vita)}\n\nPaste its contents into the root of the Vita memory card (ux0:); see {HOWTO_NAME} there.")
     if not vpk:
         print("The VPK is not in it: download pukey_vita.vpk from the project's Releases page.")
+    if a.ask:
+        os.startfile(os.path.normpath(vita))
     if left:
         print("vis.bin (optional) was not made: the game runs, but draws more than needed while walking.")
 

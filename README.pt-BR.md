@@ -20,58 +20,58 @@ Funcionam a abertura, o título, o prólogo, as partidas dos 5 níveis, a explor
 
 - PS Vita (PS TV não testado) com HENkaku/Ensō e VitaShell, e **homebrews inseguros habilitados** (HENkaku Settings).
 - `libshacccg.suprx` em `ur0:data/` (compilador de shaders da Sony, extraído do seu aparelho; por exemplo com o homebrew ShaRKBR33D). Não é distribuído aqui.
-- Cerca de **1,2 GB** livres no cartão: 0,95 GB dos arquivos do jogo e 0,25 GB convertidos.
-- Um PC com Windows, 2 GB livres, o jogo instalado, [MSYS2](https://www.msys2.org/) e Python 3.9 ou mais novo.
+- Cerca de **1,2 GB** livres no cartão de memória: 0,95 GB do jogo e 0,25 GB de arquivos convertidos.
+- Um PC com Windows 10 (1903 ou mais novo) ou 11 de 64 bits, 2 GB livres e o jogo instalado. Não precisa instalar mais nada.
 
 ## Instalação
 
-### 1. Preparar o PC (uma vez)
+1. Baixe `PukeyGoddessVita-Converter-vX.X.X-Windows.zip` em [Releases](../../releases) e extraia o ZIP inteiro numa pasta.
+2. Dê dois cliques em **`Convert.bat`**. Ele acha o jogo na Steam; se não achar, arraste a pasta do jogo para a janela quando ele pedir.
+   Leva uns 5 minutos num PC mediano e, se for interrompido, **continua de onde parou** quando você rodar de novo.
+3. A pasta **`copy_to_vita`** se abre. Conecte o Vita por USB com o VitaShell e cole **`data`** e **`pukey_vita.vpk`** na raiz do cartão de memória
+   (`ux0:`). Se o Windows perguntar, mescle as pastas; o save é mantido.
+4. No VitaShell, instale o `pukey_vita.vpk`.
 
-No terminal **UCRT64** do MSYS2:
+Se o Windows mostrar "O Windows protegeu o computador", clique em *Mais informações* e *Executar assim mesmo*: o programa não é assinado. No fim, a
+pasta pode ser apagada.
+
+A `copy_to_vita` quase não ocupa espaço a mais quando está no mesmo disco do jogo (usa hard links: não edite os arquivos dela).
+
+<details>
+<summary>Como fica a pasta pronta</summary>
+
+```text
+copy_to_vita/
+|-- pukey_vita.vpk
+|-- HOW_TO_COPY.txt
+`-- data/pukey/
+    |-- Paks/                 os 5 arquivos da pasta Content\Paks do jogo
+    `-- conv/
+        |-- Font/  Movie/
+        `-- schema.bin  light.bin  collide.bin  vis.bin  uimask.bin  worldtex.bin  texlz.bin
+```
+
+</details>
+
+<details>
+<summary>Rodar o conversor pelo código-fonte</summary>
+
+Precisa do [MSYS2](https://www.msys2.org/) e do Python 3.9 ou mais novo. No terminal **UCRT64** do MSYS2:
 
 ```
 pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-harfbuzz
 ```
 
-No PowerShell, na pasta deste repositório:
+No PowerShell, na pasta deste repositório (o caminho não pode ter acentos):
 
 ```
 python -m pip install fonttools
+python tools/convert_all.py --out data_out
 ```
 
-Use uma pasta **sem acentos** no caminho. Se o MSYS2 não estiver em `C:\msys64`, copie `local.env.example` para `local.env` e ajuste.
-
-### 2. Converter a sua cópia
-
-```
-python tools/convert_all.py --game "C:\Program Files (x86)\Steam\steamapps\common\PUKEY_GODDESS_SHOT_TRICK" --out data_out
-```
-
-Sem `--game`, o script procura nas bibliotecas da Steam. Ele compila os conversores, faz as 13 etapas, confere cada uma e, se for interrompido,
-**continua de onde parou** com o mesmo comando. `--list` mostra o que falta.
-
-Leva uns 5 minutos num PC mediano.
-
-### 3. Copiar para o Vita
-
-No fim, o script deixa uma pasta **`copy_to_vita`** com tudo já no lugar certo, inclusive os 5 arquivos do jogo.
-
-1. Baixe o `pukey_vita.vpk` em [Releases](../../releases). Se você o puser na pasta deste repositório antes de converter, ele também vai para `copy_to_vita`.
-2. Conecte o Vita por USB com o VitaShell e cole a pasta **`data`** e o VPK na raiz do cartão (`ux0:`). Se o Windows perguntar, mescle as
-   pastas; o seu save é mantido.
-3. Instale o `pukey_vita.vpk` pelo VitaShell.
-
-Se o jogo e esta pasta estiverem no mesmo disco, `copy_to_vita` quase não ocupa espaço extra (usa hard links: não edite os arquivos dela).
-
-<details>
-<summary>O que vai em cada lugar, para copiar à mão</summary>
-
-| No PC | No Vita |
-| --- | --- |
-| de `data_out`: `schema.bin`, `light.bin`, `collide.bin`, `vis.bin`, `uimask.bin`, `worldtex.bin`, `texlz.bin` e as pastas `Font` e `Movie` | `ux0:data/pukey/conv/` |
-| conteúdo de `PUKEY_GODDESS_SHOT_TRICK\Content\Paks` do jogo (5 arquivos) | `ux0:data/pukey/Paks/` |
-
-`Tex`, `smalltex.bin` e `look.bin` ficam no PC: o conteúdo deles está comprimido no `texlz.bin`.
+Use `--game "<pasta do jogo>"` se ele não for achado e `--list` para ver o estado das 13 etapas. Se o MSYS2 não estiver em `C:\msys64`, copie
+`local.env.example` para `local.env` e edite. Ponha o `pukey_vita.vpk` nesta pasta antes para ele ir junto para a `copy_to_vita`.
+O `tools/make_package.py` monta o ZIP pronto.
 
 </details>
 

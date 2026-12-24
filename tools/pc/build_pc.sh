@@ -40,10 +40,11 @@ echo "[CC] $(wc -l < "$jobs_file") object(s), $JOBS in parallel"
 tr '\n' '\0' < "$jobs_file" | xargs -0 -r -P "$JOBS" -I{} bash -c 'run "$1"' _ {} || { rm -f "$jobs_file"; exit 1; }
 
 : > "$jobs_file"
+windres tools/pc/utf8.rc -O coff -o build_pc/utf8_res.o || exit 1
 exe() {   # nome "objetos" [flags no lugar de -Wextra]
     local n=$1 l="" f
     for f in $2; do l="$l build_pc/$f.o"; done
-    echo "gcc ${3:-$W} -std=c11 -Iinclude tools/pc/$n.c$l -lstdc++ -lm -o build_pc/$n.exe && echo '[OK] $n'" >> "$jobs_file"
+    echo "gcc ${3:-$W} -std=c11 -Iinclude tools/pc/$n.c$l build_pc/utf8_res.o -lstdc++ -lm -o build_pc/$n.exe && echo '[OK] $n'" >> "$jobs_file"
 }
 OOZ="kraken_port pk_oodle"
 IOS="pk_file pk_iostore pk_prefetch pk_zen $OOZ"
@@ -76,7 +77,7 @@ exe glass_test "$PROPS pk_glass pk_scene pk_material pk_bpclass"
 exe dxt_test "$IOS pk_dxt"
 exe texlz_test "$PROPS pk_bpclass pk_material pk_scene pk_texture pk_light pk_dxt pk_lz4 pk_texlz pk_lookdata" "$W -Itools/pc/glstub"
 exe shader_dump "$IOS"
-exe light_bake "$PROPS pk_bpclass pk_material pk_scene pk_light pk_collide pk_player pk_vis pk_dxt pk_lookdata pk_lz4 pk_texlz" "$W -fopenmp"
+exe light_bake "$PROPS pk_bpclass pk_material pk_scene pk_light pk_collide pk_player pk_vis pk_dxt pk_lookdata pk_lz4 pk_texlz" "$W -fopenmp -static"
 tr '\n' '\0' < "$jobs_file" | xargs -0 -r -P "$JOBS" -I{} bash -c 'run "$1"' _ {}
 rc=$?
 rm -f "$jobs_file"

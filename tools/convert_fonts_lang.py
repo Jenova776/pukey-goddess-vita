@@ -38,7 +38,7 @@ LANGS = ["ja", "zh-Hans", "zh-Hant", "ko", "th"]
 TALL = "\u0e1b\u0e1d\u0e1f"                       # po pla, fo fa, fo fan
 UPPER = "\u0e31\u0e34\u0e35\u0e36\u0e37\u0e47\u0e4d"
 TONES = "\u0e48\u0e49\u0e4a\u0e4b\u0e4c\u0e4d\u0e4e"
-MSYS = (pk_paths.find_msys2() or "") + "/ucrt64/bin"   # libharfbuzz-0.dll (pacote mingw-w64-ucrt-x86_64-harfbuzz)
+MSYS = pk_paths.bin_dir() or ""   # libharfbuzz-0.dll (pacote mingw-w64-ucrt-x86_64-harfbuzz)
 WORK = os.path.join(pk_paths.work_dir(), "fonts")
 
 

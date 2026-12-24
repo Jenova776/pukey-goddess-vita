@@ -276,7 +276,7 @@ int main(int argc, char **argv) {
         pk_zen_free(&z);
         free(buf);
     }
-    printf("convertidas=%u nativas(ignoradas)=%u falhas=%u total=%.1f MB (max_dim=%d)\n",
+    printf("converted=%u native(skipped)=%u failed=%u total=%.1f MB (max_dim=%d)\n",
            conv, skipped_native, fails, total / 1048576.0, max_dim);
     pk_ios_close(&ios);
     return fails ? 1 : 0;
