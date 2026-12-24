@@ -1,7 +1,9 @@
-"""Builds the ready-to-use converter for Windows (nothing to install): python tools/make_package.py --version 1.0.1 [--out w/pacote]
+"""Builds the ready-to-use converter for Windows (nothing to install):
+
+  python tools/make_package.py --version 1.0.1 --ffmpeg <work folder of tools/build_ffmpeg.sh> --sources <folder with its two archives>
 
 ZIP: Convert.bat, README.txt, pukey_vita.vpk and app/ (scripts, compiled converters, Python, ffmpeg, HarfBuzz and their licenses). The scripts come
-from the audited copy made by make_release.py (w/publicar): run it first. Python = this interpreter; ffmpeg and HarfBuzz = the MSYS2 packages."""
+from the audited copy made by make_release.py (w/publicar): run it first. Python = this interpreter; HarfBuzz = the MSYS2 package. A second ZIP has the sources of ffmpeg and x264: publish both."""
 import argparse
 import glob
 import hashlib
@@ -93,6 +95,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", required=True)
     ap.add_argument("--out", default=os.path.join(ROOT, "w", "pacote"))
+    ap.add_argument("--ffmpeg", required=True)
+    ap.add_argument("--sources", required=True)
     ap.add_argument("--vpk", default=os.path.join(ROOT, "build", "pukey_vita.vpk"))
     a = ap.parse_args()
     name = f"PukeyGoddessVita-Converter-v{a.version}-Windows"
@@ -144,8 +148,20 @@ def main():
     for f in glob.glob(glob.escape(ft) + "/fonttools-*.dist-info/licenses/LICENSE*"):
         shutil.copy2(f, f"{app}/licenses/fontTools-{os.path.basename(f)}.txt")
 
-    # ffmpeg and HarfBuzz with their DLLs
-    files = dll_closure(objdump, ubin, ["ffmpeg.exe", "libharfbuzz-0.dll"])
+    # ffmpeg (static, tools/build_ffmpeg.sh) and HarfBuzz with its DLLs
+    extra = [d for d in imports(objdump, f"{a.ffmpeg}/ffmpeg.exe") if os.path.exists(f"{ubin}/{d}")]
+    if extra:
+        sys.exit(f"[ERROR] ffmpeg.exe needs {extra}")
+    shutil.copy2(f"{a.ffmpeg}/ffmpeg.exe", f"{app}/bin/")
+    os.makedirs(f"{app}/licenses/bin/ffmpeg")
+    for f in ("LICENSE.md", "COPYING.GPLv2", "COPYING.GPLv3", "COPYING.LGPLv2.1", "COPYING.LGPLv3", "x264-COPYING"):
+        shutil.copy2(f"{a.ffmpeg}/{f}", f"{app}/licenses/bin/ffmpeg/")
+    archives = [f"{a.sources}/{f}" for f in ("ffmpeg-9.1.tar.xz", "x264-b35605a.tar.bz2")]
+    sums = [hashlib.sha256(open(f, "rb").read()).hexdigest() for f in archives]
+    script = open(ROOT + "/tools/build_ffmpeg.sh", encoding="utf-8").read()
+    if any(s not in script for s in sums):
+        sys.exit("[ERROR] the source archives are not the ones tools/build_ffmpeg.sh uses")
+    files = dll_closure(objdump, ubin, ["libharfbuzz-0.dll"])
     for f in files:
         shutil.copy2(f"{ubin}/{f}", f"{app}/bin/")
     env = dict(os.environ, MSYSTEM="UCRT64", LC_ALL="C", MSYS2_ARG_CONV_EXCL="*")
@@ -159,11 +175,13 @@ def main():
         rows.append((base, d["Version"], d["Licenses"], d["URL"]))
         got = [x for x in pac("-Qql", n).split("\n") if "/share/licenses/" in x and not x.endswith("/")]
         for x in got:
-            dst = f"{app}/licenses/bin/{base}"
-            os.makedirs(dst, exist_ok=True)
+            dst = f"{app}/licenses/bin/{base}/" + x.split("/share/licenses/", 1)[1].split("/", 1)[1]
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(msys + x, dst)
         if not got:
             missing.append(base)
+    if missing:
+        sys.exit(f"[ERROR] packages without a license text: {missing}")
     with open(f"{app}/licenses/SOURCES.txt", "w", encoding="utf-8", newline="\r\n") as f:
         f.write(f"""Programs in this package and where to get their source code
 
@@ -173,8 +191,11 @@ app/python
     Python {sys.version.split()[0]}, unmodified (parts not used here were left out). https://www.python.org/downloads/source/
 app/.pylib/fontTools
     MIT, unmodified. https://github.com/fonttools/fonttools
-app/bin
-    Unmodified binaries from the MSYS2 project (UCRT64). ffmpeg is built with GPL parts (x264, x265...), so it is under the GPL 3.
+app/bin/ffmpeg.exe
+    ffmpeg 9.1 with x264 (commit b35605a), unmodified, GPL 3. Built with tools/build_ffmpeg.sh, which has the options used. The complete source
+    is in {name.replace("Converter", "FFmpeg-Source").replace("-Windows", "")}.zip, published next to this package at {REPO}/releases
+app/bin/*.dll
+    HarfBuzz and the libraries it needs: unmodified binaries from the MSYS2 project (UCRT64).
     The exact source of each package (original code, patches and build recipe) is at
         https://repo.msys2.org/mingw/sources/   (mingw-w64-<package>-<version>.src.tar.zst)
     and the recipes at https://github.com/msys2/MINGW-packages
@@ -183,7 +204,7 @@ Package | version | license | site
 """)
         for r in sorted(rows):
             f.write(" | ".join(r) + "\n")
-    print(f"{len(files)} files in bin/, {len(pk)} packages; without a license file of their own: {', '.join(missing) or 'none'}")
+    print(f"ffmpeg.exe + {len(files)} DLLs, {len(pk)} packages, all with their license")
 
     # do not depend on this machine
     shutil.copy2(a.vpk, f"{top}/pukey_vita.vpk")
@@ -203,6 +224,11 @@ Package | version | license | site
     if bad:
         os.remove(z)
         sys.exit(f"[ERROR] files that must not be distributed: {bad}")
+    zs = f"{a.out}/{name.replace('Converter', 'FFmpeg-Source').replace('-Windows', '')}.zip"
+    with zipfile.ZipFile(zs, "w", zipfile.ZIP_STORED) as o:
+        for f in archives + [ROOT + "/tools/build_ffmpeg.sh"]:
+            o.write(f, os.path.basename(f))
+    print(f"{zs}: {os.path.getsize(zs) / 1048576:.1f} MB")
     print(f"{z}: {os.path.getsize(z) / 1048576:.1f} MB\nsha256 {hashlib.sha256(open(z, 'rb').read()).hexdigest()}")
 
 
