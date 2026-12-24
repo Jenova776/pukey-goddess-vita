@@ -41,4 +41,4 @@ HarfBuzz; see `app/licenses/SOURCES.txt` in it.
 ## Original game
 
 PUKEY GODDESS SHOT TRICK, its names, characters, art, sounds and texts belong to their owners and are not covered by the license above. The only
-game images here are the cover, the icon and the LiveArea screens (`docs/img/`, `sce_sys/`). The port reads the files from each person's own copy.
+game images here are the cover, the icon, the LiveArea screens and a few screenshots (`docs/img/`, `docs/screenshots/`, `sce_sys/`). The port reads the files from each person's own copy.

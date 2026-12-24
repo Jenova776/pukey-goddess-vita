@@ -8,8 +8,13 @@ A native C engine (VitaSDK + vitaGL) that runs the PC game **PUKEY GODDESS SHOT 
 The game logic was rewritten; there is no emulation.
 
 - **Unofficial**, not affiliated with the developers or with the publisher, Alliance Arts.
-- **Does not contain the game data.** The only game images here are the cover, the icon and the LiveArea screens. It does not work without a copy of the PC game (Steam). Do not ask for or share game files or converted files.
+- **Does not contain the game data.** The only game images here are the cover, the icon, the LiveArea screens and a few screenshots. It does not work without a copy of the PC game (Steam). Do not ask for or share game files or converted files.
 - Only tested with version **1.0.2** of the game.
+
+| | |
+| --- | --- |
+| ![Prologue toast](docs/screenshots/1_cheers.png) | ![Choosing the drinks](docs/screenshots/2_drinks.png) |
+| ![Trick cards](docs/screenshots/3_tricks.png) | ![Taking the shot](docs/screenshots/4_shot.png) |
 
 ## Status
 
@@ -149,5 +154,5 @@ decoder (Peter Ross, Daniel Verkamp), stb_truetype by Sean Barrett, bcdec by Ser
 by bythos14, math-neon by Lachlan Tychsen-Smith, taiHEN and VitaSDK.
 
 The game, its characters, art, sounds and texts belong to their owners and are not covered by this license. The cover, icon and LiveArea
-images (`docs/img/`, `sce_sys/`) use the game's art and logo, © Alliance Arts Inc.; "Vita Edition" was added by this port and is not an official product.
+images and the screenshots (`docs/img/`, `docs/screenshots/`, `sce_sys/`) use the game's art and logo, © Alliance Arts Inc.; "Vita Edition" was added by this port and is not an official product.
 If you like the game, buy it.

@@ -8,8 +8,13 @@ Motor nativo em C (VitaSDK + vitaGL) que roda o jogo de PC **PUKEY GODDESS SHOT 
 A lógica foi reescrita; não há emulação.
 
 - **Não é oficial** e não tem ligação com os desenvolvedores nem com a editora Alliance Arts.
-- **Não contém os dados do jogo.** As únicas imagens dele aqui são a capa, o ícone e as telas da LiveArea. Sem uma cópia do jogo de PC (Steam) ele não funciona. Não peça nem compartilhe os arquivos do jogo ou os convertidos.
+- **Não contém os dados do jogo.** As únicas imagens dele aqui são a capa, o ícone, as telas da LiveArea e algumas capturas de tela. Sem uma cópia do jogo de PC (Steam) ele não funciona. Não peça nem compartilhe os arquivos do jogo ou os convertidos.
 - Testado só com a versão **1.0.2** do jogo.
+
+| | |
+| --- | --- |
+| ![Brinde do prólogo](docs/screenshots/1_cheers.png) | ![Escolha das bebidas](docs/screenshots/2_drinks.png) |
+| ![Cartas de truque](docs/screenshots/3_tricks.png) | ![Hora de beber](docs/screenshots/4_shot.png) |
 
 ## Estado
 
@@ -149,5 +154,5 @@ Port feito por **jenova**. Copyright (C) 2026 jenova. Código sob a **GPL 3 ou p
 Bink Audio do FFmpeg (Peter Ross, Daniel Verkamp), stb_truetype de Sean Barrett, bcdec de Sergii Kudlai, vitaGL e vitaShaRK de Rinnegatamante,
 SceShaccCgExt de bythos14, math-neon de Lachlan Tychsen-Smith, taiHEN e o VitaSDK.
 
-O jogo, seus personagens, arte, sons e textos pertencem aos seus donos e não são cobertos por esta licença. A capa, o ícone e as imagens da LiveArea (`docs/img/`, `sce_sys/`) usam
+O jogo, seus personagens, arte, sons e textos pertencem aos seus donos e não são cobertos por esta licença. A capa, o ícone e as imagens da LiveArea e as capturas (`docs/img/`, `docs/screenshots/`, `sce_sys/`) usam
 arte e logo do jogo, © Alliance Arts Inc.; "Vita Edition" é um acréscimo deste port, não um produto oficial. Se você gosta do jogo, compre-o.
