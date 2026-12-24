@@ -2,7 +2,7 @@
 
   python tools/make_package.py --version 1.0.1 --ffmpeg <work folder of tools/build_ffmpeg.sh> --sources <folder with its two archives>
 
-ZIP: Convert.bat, README.txt, pukey_vita.vpk and app/ (scripts, compiled converters, Python, ffmpeg, HarfBuzz and their licenses). The scripts come
+ZIP: Convert.bat, README.txt (no VPK, which is only on the Releases page) and app/ (scripts, compiled converters, Python, ffmpeg, HarfBuzz and their licenses). The scripts come
 from the audited copy made by make_release.py (w/publicar): run it first. Python = this interpreter; HarfBuzz = the MSYS2 package. A second ZIP has the sources of ffmpeg and x264: publish both."""
 import argparse
 import glob
@@ -44,7 +44,7 @@ set "PYTHONUTF8=1"
 set "PYTHONDONTWRITEBYTECODE=1"
 set "GAME="
 if not "%~1"=="" set GAME=--game "%~1"
-"app\python\python.exe" "app\tools\convert_all.py" --ask --out "%~dp0data_out" --vpk "%~dp0pukey_vita.vpk" %GAME%
+"app\python\python.exe" "app\tools\convert_all.py" --ask --out "%~dp0data_out" %GAME%
 echo.
 pause
 """
@@ -58,9 +58,10 @@ You need your own PC copy of the game (Steam, version 1.0.2). No game files are 
 2. Double-click Convert.bat. It finds the game in your Steam libraries; if it does not, drag the game folder into the window when asked.
    It takes about 5 minutes. If it stops, run it again: it continues from where it was.
    If Windows shows "Windows protected your PC", click "More info" and "Run anyway" (the program is not signed).
-3. The folder copy_to_vita opens. Connect the Vita by USB with VitaShell and copy "data" and "pukey_vita.vpk" to the root of the
+3. The folder copy_to_vita opens. Connect the Vita by USB with VitaShell and copy "data" to the root of the
    memory card (ux0:). Merge the folders if asked; your save is kept.
-4. In VitaShell, install pukey_vita.vpk.
+4. Download pukey_vita.vpk (the game itself, not in this ZIP) from {repo}/releases, copy it to the
+   Vita and install it with VitaShell.
 
 The Vita needs HENkaku/Enso with unsafe homebrew enabled, 1.2 GB free, and libshacccg.suprx in ur0:data/.
 Afterwards you can delete this folder. Do not share the converted files: they come from your copy of the game.
@@ -97,13 +98,12 @@ def main():
     ap.add_argument("--out", default=os.path.join(ROOT, "w", "pacote"))
     ap.add_argument("--ffmpeg", required=True)
     ap.add_argument("--sources", required=True)
-    ap.add_argument("--vpk", default=os.path.join(ROOT, "build", "pukey_vita.vpk"))
     a = ap.parse_args()
     name = f"PukeyGoddessVita-Converter-v{a.version}-Windows"
     msys = pk_paths.find_msys2()
     src = os.path.join(ROOT, "w", "publicar")
-    if not msys or not os.path.exists(a.vpk) or not os.path.exists(src + "/tools/convert_all.py"):
-        sys.exit("[ERROR] needs MSYS2, the VPK and the output of tools/make_release.py")
+    if not msys or not os.path.exists(src + "/tools/convert_all.py"):
+        sys.exit("[ERROR] needs MSYS2 and the output of tools/make_release.py")
     if os.path.isdir(a.out) and os.listdir(a.out) and not os.path.exists(f"{a.out}/{MARK}"):
         sys.exit(f"[ERROR] {a.out} was not made by this script")
     shutil.rmtree(a.out, ignore_errors=True)
@@ -185,7 +185,7 @@ def main():
     with open(f"{app}/licenses/SOURCES.txt", "w", encoding="utf-8", newline="\r\n") as f:
         f.write(f"""Programs in this package and where to get their source code
 
-app/tools, app/build_pc, pukey_vita.vpk
+app/tools, app/build_pc
     GPL 3 or later. Source: {REPO}
 app/python
     Python {sys.version.split()[0]}, unmodified (parts not used here were left out). https://www.python.org/downloads/source/
@@ -207,7 +207,6 @@ Package | version | license | site
     print(f"ffmpeg.exe + {len(files)} DLLs, {len(pk)} packages, all with their license")
 
     # do not depend on this machine
-    shutil.copy2(a.vpk, f"{top}/pukey_vita.vpk")
     with open(f"{top}/Convert.bat", "w", encoding="utf-8", newline="\r\n") as f:
         f.write(BAT)
     with open(f"{top}/README.txt", "w", encoding="utf-8", newline="\r\n") as f:
@@ -218,7 +217,7 @@ Package | version | license | site
         for d, _, fs in os.walk(top):
             for x in fs:
                 p = os.path.join(d, x)
-                if x.lower().endswith((".pak", ".utoc", ".ucas", ".uasset", ".ubulk", ".ufont", ".mp4", ".bin", ".suprx", ".env")):
+                if x.lower().endswith((".pak", ".utoc", ".ucas", ".uasset", ".ubulk", ".ufont", ".mp4", ".bin", ".suprx", ".vpk", ".env")):
                     bad.append(p)
                 o.write(p, os.path.relpath(p, a.out))
     if bad:

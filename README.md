@@ -25,10 +25,11 @@ See [Limitations](#limitations).
 
 ## Installation
 
-1. Download `PukeyGoddessVita-Converter-vX.X.X-Windows.zip` from [Releases](../../releases) and extract the whole ZIP to a folder.
+1. Download the two files from [Releases](../../releases): `PukeyGoddessVita-Converter-vX.X.X-Windows.zip` (converts your game files) and
+   `pukey_vita.vpk` (the game for the Vita). Extract the whole ZIP to a folder.
 2. Double-click **`Convert.bat`**. It finds the game in your Steam libraries; if it does not, drag the game folder into the window when asked.
    It takes about 5 minutes on a mid-range PC and, if interrupted, **resumes where it stopped** when you run it again.
-3. The **`copy_to_vita`** folder opens. Connect the Vita by USB with VitaShell and paste **`data`** and **`pukey_vita.vpk`** into the root of the
+3. The **`copy_to_vita`** folder opens. Connect the Vita by USB with VitaShell and paste **`data`** and the **`pukey_vita.vpk`** you downloaded into the root of the
    memory card (`ux0:`). If Windows asks, merge the folders; your save is kept.
 4. In VitaShell, install `pukey_vita.vpk`.
 
@@ -41,7 +42,6 @@ If Windows shows "Windows protected your PC", click *More info* and *Run anyway*
 
 ```text
 copy_to_vita/
-|-- pukey_vita.vpk
 |-- HOW_TO_COPY.txt
 `-- data/pukey/
     |-- Paks/                 the 5 files of the game's Content\Paks folder
@@ -69,7 +69,7 @@ python tools/convert_all.py --out data_out
 ```
 
 Add `--game "<game folder>"` if it is not found, and `--list` to see the state of the 13 stages. If MSYS2 is not in `C:\msys64`, copy
-`local.env.example` to `local.env` and edit it. Put `pukey_vita.vpk` in this folder first to have it copied to `copy_to_vita` too.
+`local.env.example` to `local.env` and edit it.
 `tools/make_package.py` builds the ready-to-use ZIP.
 
 </details>

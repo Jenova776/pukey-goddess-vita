@@ -25,11 +25,12 @@ Funcionam a abertura, o título, o prólogo, as partidas dos 5 níveis, a explor
 
 ## Instalação
 
-1. Baixe `PukeyGoddessVita-Converter-vX.X.X-Windows.zip` em [Releases](../../releases) e extraia o ZIP inteiro numa pasta.
+1. Baixe os dois arquivos em [Releases](../../releases): `PukeyGoddessVita-Converter-vX.X.X-Windows.zip` (converte os arquivos do seu jogo) e
+   `pukey_vita.vpk` (o jogo para o Vita). Extraia o ZIP inteiro numa pasta.
 2. Dê dois cliques em **`Convert.bat`**. Ele acha o jogo na Steam; se não achar, arraste a pasta do jogo para a janela quando ele pedir.
    Leva uns 5 minutos num PC mediano e, se for interrompido, **continua de onde parou** quando você rodar de novo.
-3. A pasta **`copy_to_vita`** se abre. Conecte o Vita por USB com o VitaShell e cole **`data`** e **`pukey_vita.vpk`** na raiz do cartão de memória
-   (`ux0:`). Se o Windows perguntar, mescle as pastas; o save é mantido.
+3. A pasta **`copy_to_vita`** se abre. Conecte o Vita por USB com o VitaShell e cole **`data`** e o **`pukey_vita.vpk`** que você baixou na raiz do cartão de
+   memória    (`ux0:`). Se o Windows perguntar, mescle as pastas; o save é mantido.
 4. No VitaShell, instale o `pukey_vita.vpk`.
 
 Se o Windows mostrar "O Windows protegeu o computador", clique em *Mais informações* e *Executar assim mesmo*: o programa não é assinado. No fim, a
@@ -42,7 +43,6 @@ A `copy_to_vita` quase não ocupa espaço a mais quando está no mesmo disco do 
 
 ```text
 copy_to_vita/
-|-- pukey_vita.vpk
 |-- HOW_TO_COPY.txt
 `-- data/pukey/
     |-- Paks/                 os 5 arquivos da pasta Content\Paks do jogo
@@ -70,7 +70,7 @@ python tools/convert_all.py --out data_out
 ```
 
 Use `--game "<pasta do jogo>"` se ele não for achado e `--list` para ver o estado das 13 etapas. Se o MSYS2 não estiver em `C:\msys64`, copie
-`local.env.example` para `local.env` e edite. Ponha o `pukey_vita.vpk` nesta pasta antes para ele ir junto para a `copy_to_vita`.
+`local.env.example` para `local.env` e edite.
 O `tools/make_package.py` monta o ZIP pronto.
 
 </details>
