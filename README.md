@@ -48,20 +48,33 @@ python tools/convert_all.py --game "C:\Program Files (x86)\Steam\steamapps\commo
 ```
 
 Without `--game`, the script searches your Steam libraries. It builds the converters, runs the 13 stages, checks each one and, if interrupted,
-**resumes where it stopped** when you run the same command again. `--list` shows what is missing. Messages are in Portuguese.
+**resumes where it stopped** when you run the same command again. `--list` shows what is missing.
 
-Almost everything takes a few minutes; one stage (`vis`, scene visibility) took ~45 min with 4 threads. You can postpone it with `--skip vis` (and not copy `vis.bin`):
+Almost everything takes a few minutes; one stage (`vis`, scene visibility) took ~45 min with 4 threads. You can postpone it with `--skip vis`:
 the game looks the same, it just draws more than it needs to while you walk.
 
 ### 3. Copy to the Vita
+
+When it finishes, the script leaves a **`copy_to_vita`** folder with everything in its final place, including the 5 game files.
+
+1. Download `pukey_vita.vpk` from [Releases](../../releases). If you put it in this repository's folder before converting, it goes into `copy_to_vita` too.
+2. Connect the Vita by USB with VitaShell and paste the **`data`** folder and the VPK into the root of the memory card (`ux0:`). If Windows asks, merge
+   the folders; your save is kept.
+3. Install `pukey_vita.vpk` with VitaShell.
+
+If the game and this folder are on the same drive, `copy_to_vita` takes almost no extra space (it uses hard links: do not edit the files in it).
+
+<details>
+<summary>What goes where, to copy by hand</summary>
 
 | On the PC | On the Vita |
 | --- | --- |
 | from `data_out`: `schema.bin`, `light.bin`, `collide.bin`, `vis.bin`, `uimask.bin`, `worldtex.bin`, `texlz.bin` and the `Font` and `Movie` folders | `ux0:data/pukey/conv/` |
 | contents of the game's `PUKEY_GODDESS_SHOT_TRICK\Content\Paks` (5 files) | `ux0:data/pukey/Paks/` |
-| `pukey_vita.vpk` (download from [Releases](../../releases)) | install with VitaShell |
 
 `Tex`, `smalltex.bin` and `look.bin` stay on the PC: their contents are compressed inside `texlz.bin`.
+
+</details>
 
 The first time each scene appears the game compiles shaders and may pause for a few seconds; they are then kept in `ux0:data/pukey/shcache/`.
 

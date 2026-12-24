@@ -2,7 +2,8 @@
 
   python tools/convert_all.py --game "C:/.../steamapps/common/PUKEY_GODDESS_SHOT_TRICK" --out data_out
 
-Without --game it searches the Steam libraries. At the end, copy the contents of --out to ux0:data/pukey/conv/ on the Vita.
+Without --game it searches the Steam libraries. When everything is ready it builds the folder copy_to_vita (next to --out) with all the files
+in their final places, game files and VPK included: paste its contents into the root of the memory card (ux0:) and install the VPK.
 Nothing produced here may be redistributed: it all derives from the game files.
 
   --list          show the stages and the state of each one
@@ -11,6 +12,8 @@ Nothing produced here may be redistributed: it all derives from the game files.
   --skip a,b      skip stages (e.g. --skip vis: per-cell visibility takes ~45 min; without it the game runs, slightly slower)
   --force         redo the requested stages even if they are ready
   --adopt         accept files already in the output (made before this script) after checking them
+  --vita FOLDER   where to build the folder to copy (default: copy_to_vita next to --out)
+  --vpk FILE      VPK to put in it (default: pukey_vita.vpk in the repository root or in build/, if there is one)
   --filter TEXT   only textures/videos whose path contains TEXT (for testing; the stage is not marked as ready)
 
 Needs: Windows, MSYS2 (UCRT64) with gcc, ffmpeg and harfbuzz, Python 3.9+ with fontTools. Paths: tools/pk_paths.py and local.env.example."""
@@ -356,6 +359,71 @@ STAGES = {
 VITA = ("schema.bin", "light.bin", "collide.bin", "vis.bin", "uimask.bin", "worldtex.bin", "texlz.bin", "Font", "Movie")
 
 
+HOWTO = """How to copy to the PS Vita
+
+1. On the Vita, open VitaShell and press SELECT to connect it by USB (if it opens FTP instead, change it with START).
+2. Copy the "data" folder{vpk} from here to the root of the memory card that shows up on the PC. If Windows asks, merge the folders;
+   your save is not touched.
+3. {inst}
+
+These files come from your own copy of the game: do not share them.
+"""
+HOWTO_NAME = "HOW_TO_COPY.txt"   # also tells that the folder was made by this script
+
+
+def place(src, dst):
+    """Puts src at dst without using more disk space if possible (hard link; a copy on another drive or file system)."""
+    if os.path.exists(dst):
+        if os.path.samefile(src, dst):
+            return
+        a, b = os.stat(src), os.stat(dst)
+        if a.st_size == b.st_size and abs(a.st_mtime - b.st_mtime) < 2:
+            return
+        os.remove(dst)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    try:
+        os.link(src, dst)
+    except OSError:
+        if shutil.disk_usage(os.path.dirname(dst)).free < os.path.getsize(src) + (50 << 20):
+            raise Fail(f"not enough free space for {dst}")
+        shutil.copy2(src, dst + ".part")
+        os.replace(dst + ".part", dst)
+
+
+def pack(c, dest, vpk):
+    """Builds the folder whose contents go to the root of ux0:."""
+    howto = f"{dest}/{HOWTO_NAME}"
+    if os.path.isdir(dest) and os.listdir(dest) and not os.path.exists(howto):
+        raise Fail(f"{dest} already exists and was not made by this script; use --vita with another folder")
+    base = dest + "/data/pukey"
+    want = {f"{base}/Paks/{f}": f"{c.paks}/{f}" for f in PAK_FILES}
+    for n in VITA:
+        src = f"{c.out}/{n}"
+        if os.path.isdir(src):
+            for f in glob.glob(glob.escape(src) + "/**/*", recursive=True):
+                if os.path.isfile(f) and not f.endswith((".part", ".part.mp4")):
+                    want[f"{base}/conv/{os.path.relpath(f, c.out)}".replace("\\", "/")] = f
+        elif n != "vis.bin" or c.ready("vis")[0]:   # vis.bin is optional
+            want[f"{base}/conv/{n}"] = src
+    if vpk:
+        want[f"{dest}/pukey_vita.vpk"] = vpk
+    os.makedirs(dest, exist_ok=True)
+    with open(howto, "w", encoding="utf-8", newline="\r\n") as f:
+        f.write(HOWTO.format(vpk=" and pukey_vita.vpk" if vpk else "",
+                             inst="In VitaShell, open ux0: and install pukey_vita.vpk (only the first time or when it changes)." if vpk else
+                             "Download pukey_vita.vpk from the project's Releases page, copy it too and install it with VitaShell."))
+    keep = {os.path.normcase(os.path.normpath(p)) for p in want}
+    for f in glob.glob(glob.escape(base) + "/**/*", recursive=True):   # leftovers of an earlier run
+        if os.path.isfile(f) and os.path.normcase(os.path.normpath(f)) not in keep:
+            os.remove(f)
+    for dst, src in want.items():
+        place(src, dst)
+    bad = [d for d, s in want.items() if os.path.getsize(d) != os.path.getsize(s)]
+    if bad:
+        raise Fail(f"{bad[0]} was not copied correctly")
+    return len(want), sum(os.path.getsize(d) for d in want) / 1048576
+
+
 def pick(txt, opt):
     r = [x.strip() for x in txt.split(",") if x.strip()]
     for x in r:
@@ -372,6 +440,8 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--skip", default="")
     ap.add_argument("--filter", default="")
+    ap.add_argument("--vita", default="")
+    ap.add_argument("--vpk", default="")
     ap.add_argument("--jobs", type=int, default=3, help="videos at the same time")
     ap.add_argument("--threads", type=int, default=max(1, (os.cpu_count() or 4) - 2), help="processors used by the vis stage")
     for x in ("list", "check", "force", "adopt"):
@@ -387,6 +457,10 @@ def main():
     if miss:
         sys.exit(f"[ERROR] missing in {paks}: {', '.join(miss)} (verify the game files in Steam)")
     out = os.path.abspath(a.out)
+    vita = os.path.abspath(a.vita or os.path.join(os.path.dirname(out), "copy_to_vita")).replace("\\", "/")
+    if a.vpk and not os.path.isfile(a.vpk):
+        sys.exit(f"[ERROR] VPK not found: {a.vpk}")
+    vpk = a.vpk or next((p for p in (ROOT + "/pukey_vita.vpk", ROOT + "/build/pukey_vita.vpk") if os.path.isfile(p)), "")
     for p in (paks, out, ROOT):
         if not p.isascii():
             sys.exit(f"[ERROR] path with non-ASCII characters: {p}\n       the C converters cannot open it; use an ASCII-only folder")
@@ -447,12 +521,19 @@ def main():
     except KeyboardInterrupt:
         sys.exit("\ninterrupted; run the same command again to resume from this stage")
     left = [s for s in STAGES if not c.ready(s)[0]]
-    print("done." if not left else f"finished; still missing: {', '.join(left)}")
-    print(f"On the Vita: copy {paks} to ux0:data/pukey/Paks/ and, from {out}, to ux0:data/pukey/conv/:\n  " + ", ".join(VITA))
-    if c.ready("texlz")[0]:
-        print("  (_tmp, Tex, smalltex.bin and look.bin stay on the PC: they are inside texlz.bin)")
-    else:
-        print("  texlz.bin is not ready, so also copy Tex, smalltex.bin and look.bin")
+    if [s for s in left if s != "vis"]:
+        print(f"finished; still missing: {', '.join(left)}. Run again without --only/--skip/--filter to get the folder to copy to the Vita.")
+        return
+    print("building the folder to copy to the Vita...", flush=True)
+    try:
+        n, mb = pack(c, vita, vpk)
+    except (Fail, OSError) as x:
+        sys.exit(f"[ERROR] {x}\nThe conversion itself is done; run the same command again to retry only this step.")
+    print(f"\ndone: {n} files, {mb:.0f} MB in\n\n  {os.path.normpath(vita)}\n\nPaste its contents into the root of the Vita memory card (ux0:); see {HOWTO_NAME} there.")
+    if not vpk:
+        print("The VPK is not in it: download pukey_vita.vpk from the project's Releases page.")
+    if left:
+        print("vis.bin (optional) was not made: the game runs, but draws more than needed while walking.")
 
 
 if __name__ == "__main__":

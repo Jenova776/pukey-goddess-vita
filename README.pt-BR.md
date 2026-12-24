@@ -51,17 +51,30 @@ Sem `--game`, o script procura nas bibliotecas da Steam. Ele compila os converso
 **continua de onde parou** com o mesmo comando. `--list` mostra o que falta.
 
 Quase tudo leva poucos minutos; uma das etapas (`vis`, visibilidade do cenário) levou ~45 min com 4 threads. Dá para deixá-la para depois com
-`--skip vis` (sem copiar o `vis.bin`): o jogo roda igual, só desenha mais do que precisa ao andar.
+`--skip vis`: o jogo roda igual, só desenha mais do que precisa ao andar.
 
 ### 3. Copiar para o Vita
+
+No fim, o script deixa uma pasta **`copy_to_vita`** com tudo já no lugar certo, inclusive os 5 arquivos do jogo.
+
+1. Baixe o `pukey_vita.vpk` em [Releases](../../releases). Se você o puser na pasta deste repositório antes de converter, ele também vai para `copy_to_vita`.
+2. Conecte o Vita por USB com o VitaShell e cole a pasta **`data`** e o VPK na raiz do cartão (`ux0:`). Se o Windows perguntar, mescle as
+   pastas; o seu save é mantido.
+3. Instale o `pukey_vita.vpk` pelo VitaShell.
+
+Se o jogo e esta pasta estiverem no mesmo disco, `copy_to_vita` quase não ocupa espaço extra (usa hard links: não edite os arquivos dela).
+
+<details>
+<summary>O que vai em cada lugar, para copiar à mão</summary>
 
 | No PC | No Vita |
 | --- | --- |
 | de `data_out`: `schema.bin`, `light.bin`, `collide.bin`, `vis.bin`, `uimask.bin`, `worldtex.bin`, `texlz.bin` e as pastas `Font` e `Movie` | `ux0:data/pukey/conv/` |
 | conteúdo de `PUKEY_GODDESS_SHOT_TRICK\Content\Paks` do jogo (5 arquivos) | `ux0:data/pukey/Paks/` |
-| `pukey_vita.vpk` (baixe em [Releases](../../releases)) | instalar pelo VitaShell |
 
 `Tex`, `smalltex.bin` e `look.bin` ficam no PC: o conteúdo deles está comprimido no `texlz.bin`.
+
+</details>
 
 Na primeira vez que cada cena aparece o jogo compila shaders e pode parar alguns segundos; depois eles ficam guardados em `ux0:data/pukey/shcache/`.
 
