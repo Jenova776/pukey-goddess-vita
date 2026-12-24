@@ -13,7 +13,7 @@ The game logic was rewritten; there is no emulation.
 
 ## Status
 
-The intro, title screen, prologue, matches of all 5 levels, exploration, souls, endings, saving and Challenge Mode work, in the game's 15 languages.
+The intro, title screen, prologue, matches of all 5 levels, exploration, souls, endings, saving and Challenge Mode work, in the game's 15 languages (English by default; change it in Settings).
 See [Limitations](#limitations).
 
 ## Requirements

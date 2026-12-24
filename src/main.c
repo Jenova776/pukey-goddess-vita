@@ -2716,7 +2716,7 @@ int main(void) {
         pk_settings_load(&g_user, PK_SETTINGS_FILE);
         apply_user_audio(&g_user);
         int lang = g_user.v[PK_SET_LANGUAGE];
-        if (!pk_settings_lang_supported(lang)) lang = 11;
+        if (!pk_settings_lang_supported(lang)) lang = PK_LANG_DEFAULT;
         if (have_ios) load_language(&text, &ios, lang);
         pk_logf("[PK] idioma %s, volumes %d/%d/%d/%d", pk_settings_culture(lang), g_user.v[PK_SET_VOL_MASTER],
                 g_user.v[PK_SET_VOL_BGM], g_user.v[PK_SET_VOL_SE], g_user.v[PK_SET_VOL_VOICE]);

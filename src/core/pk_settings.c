@@ -28,7 +28,7 @@ static const char *const k_cultures[PK_LANG_COUNT] = {
 /* escritas com fonte no Vita (Oswald: latim + cirilico); CJK e tailandes = subconjuntos do conversor (pk_uifonts.h) */
 static unsigned char k_lang_ok[PK_LANG_COUNT] = { 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0 };
 
-const char *pk_settings_culture(int lang) { return lang >= 0 && lang < PK_LANG_COUNT ? k_cultures[lang] : "pt-BR"; }
+const char *pk_settings_culture(int lang) { return lang >= 0 && lang < PK_LANG_COUNT ? k_cultures[lang] : k_cultures[PK_LANG_DEFAULT]; }
 int pk_settings_lang_supported(int lang) { return lang >= 0 && lang < PK_LANG_COUNT && k_lang_ok[lang]; }
 void pk_settings_set_lang_supported(int lang, int ok) { if (lang >= 0 && lang < PK_LANG_COUNT) k_lang_ok[lang] = ok != 0; }
 
@@ -85,7 +85,7 @@ void pk_settings_defaults(PkUserSettings *u)
     u->v[PK_SET_FRAME_RATE] = 1;     /* 0 = 30, 1 = 60 FPS (frame_wait no main.c) */
     u->v[PK_SET_TEXT_SPEED] = 1;
     u->v[PK_SET_VOL_MASTER] = u->v[PK_SET_VOL_BGM] = u->v[PK_SET_VOL_SE] = u->v[PK_SET_VOL_VOICE] = 100;
-    u->v[PK_SET_LANGUAGE] = 11;      /* pt-BR */
+    u->v[PK_SET_LANGUAGE] = PK_LANG_DEFAULT;
     u->v[PK_SET_LOOK_SENS] = 5;
     u->v[PK_SET_LOOK_INVERT] = 0;
     u->v[PK_SET_KEYBOARD] = 0;       /* WASD = QWERTY */

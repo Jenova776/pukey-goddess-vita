@@ -21,6 +21,7 @@ enum {   /* EBCS_SettingItem */
 };
 
 #define PK_LANG_COUNT 15
+#define PK_LANG_DEFAULT 0   /* "en" (escolha do port); vale sem settings.ini e no botao de valores padrao */
 
 typedef struct {
     int v[PK_SET_COUNT];   /* opcoes: indice; sliders: valor do jogo (LookSensitivity 1..10) */

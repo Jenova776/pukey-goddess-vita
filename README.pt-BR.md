@@ -13,7 +13,7 @@ A lógica foi reescrita; não há emulação.
 
 ## Estado
 
-Funcionam a abertura, o título, o prólogo, as partidas dos 5 níveis, a exploração, as almas, os finais, o save e o Modo Desafio, em 15 idiomas
+Funcionam a abertura, o título, o prólogo, as partidas dos 5 níveis, a exploração, as almas, os finais, o save e o Modo Desafio, em 15 idiomas (o padrão é inglês; troque em Settings)
 (os do jogo). Ver [Limitações](#limitações).
 
 ## Do que você precisa
