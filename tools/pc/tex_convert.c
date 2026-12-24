@@ -203,7 +203,7 @@ static int write_pktx(const char *path, uint32_t fmt, int w, int h, const uint8_
 }
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "uso: tex_convert <utoc> <dir_saida> [max_dim] [substring]\n"); return 2; }
+    if (argc < 3) { fprintf(stderr, "usage: tex_convert <utoc> <output folder> [max_dim] [substring]\n"); return 2; }
     int max_dim = argc > 3 ? atoi(argv[3]) : 1024;
     const char *only = argc > 4 ? argv[4] : NULL;
     PkIoStore ios;
@@ -269,9 +269,9 @@ int main(int argc, char **argv) {
                 }
             }
             if (data && write_pktx(out, fmt, ow, oh, data, ds) == 0) { conv++; total += ds + 24; }
-            else { fails++; printf("falha ao converter: %s (%s)\n", p, f); }
+            else { fails++; printf("could not convert or write: %s (%s)\n", p, f); }
             free(data);
-        } else { fails++; printf("falha lendo mip: %s\n", p); }
+        } else { fails++; printf("could not read the mip: %s\n", p); }
         free(src);
         pk_zen_free(&z);
         free(buf);

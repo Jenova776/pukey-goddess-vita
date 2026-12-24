@@ -19,7 +19,9 @@ Nothing produced here may be redistributed: it all derives from the game files.
   --filter TEXT   only textures/videos whose path contains TEXT (for testing; the stage is not marked as ready)
 
 Needs: Windows, MSYS2 (UCRT64) with gcc, ffmpeg and harfbuzz, Python 3.9+ with fontTools. Paths: tools/pk_paths.py and local.env.example."""
+import _winapi
 import argparse
+import atexit
 import glob
 import hashlib
 import importlib.util
@@ -30,6 +32,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -61,10 +64,37 @@ def define(header, name):
     return int(m.group(1))
 
 
+# Windows programs stop at 260 characters per path unless both the program and the PC opt in. Longest names made here:
+# 146 in data_out (Tex/.../..._obi_3W_Dup_1.pktx), 116 in copy_to_vita (Movie/.../..._MABATAKI.mp4)
+OUT_MAX, VITA_MAX = 100, 135
+
+
+def short_path(out):
+    """The same folder through a short path (a junction in the temporary folder, removed at the end) if its own path is too long."""
+    if len(out) <= OUT_MAX:
+        return out
+    link = os.path.join(tempfile.gettempdir(), "pukey_" + hashlib.sha1(os.path.normcase(out).encode()).hexdigest()[:8])
+
+    def drop():
+        if os.path.lexists(link):
+            os.rmdir(link)   # removes only the junction, never what is inside the folder
+    try:
+        drop()               # left by a run that was closed halfway
+        _winapi.CreateJunction(out, link)
+        atexit.register(drop)
+        if len(link) <= OUT_MAX and os.path.samefile(link, out):
+            return link
+    except OSError:
+        pass
+    sys.exit(f"[ERROR] the folder path is too long ({len(out)} characters): {out}\n"
+             "        Move the converter to a shorter one, such as C:\\PukeyVita, and run it again.")
+
+
 class Conv:
-    def __init__(self, a, paks):
+    def __init__(self, a, paks, out):
         self.a, self.paks = a, paks
-        self.out = os.path.abspath(a.out).replace("\\", "/")
+        self.real = os.path.abspath(a.out)
+        self.out = out.replace("\\", "/")
         self.tmp = self.out + "/_tmp"
         self.state_file = self.tmp + "/convert_state.json"
         self.state = {}
@@ -106,7 +136,7 @@ class Conv:
                 p.kill()
                 raise
         if rc:
-            raise Fail(f"{os.path.basename(str(cmd[0]))} exited with code {rc}\n     " + "\n     ".join(tail) + f"\n     log: {self.log}")
+            raise Fail(f"{os.path.basename(str(cmd[0]))} exited with code {rc}\n     " + "\n     ".join(tail) + f"\n     log: {self.real}\\_tmp\\{os.path.basename(self.log)}")
 
     def py(self, script, *args, **kw):
         self.run([sys.executable, os.path.join(ROOT, "tools", script), *args], **kw)
@@ -119,7 +149,7 @@ class Conv:
         part = f"{self.out}/{name}.part"
         self.exe("light_bake", self.utoc, self.glob, self.schema, part, *args, **kw)
         if not os.path.exists(part):
-            raise Fail(f"{name}: light_bake wrote nothing (log: {self.log})")
+            raise Fail(f"{name}: light_bake wrote nothing (log: {self.real}\\_tmp\\{os.path.basename(self.log)})")
         os.replace(part, f"{self.out}/{name}")
 
     def tools(self):
@@ -493,9 +523,12 @@ def main():
     print(f"game:   {paks}\noutput: {out}")
     if any(os.path.getsize(f"{paks}/{f}") != n for f, n in TESTED.items()):
         print("[WARNING] this is not the game version the port was tested with (1.0.2): it may fail or miss content")
+    if len(vita) > VITA_MAX:   # Windows Explorer could not copy the result to the Vita
+        sys.exit(f"[ERROR] the folder path is too long ({len(vita)} characters): {vita}\n"
+                 "        Move the converter to a shorter one, such as C:\\PukeyVita, and run it again.")
     if not (a.list or a.check):
         os.makedirs(os.path.join(out, "_tmp"), exist_ok=True)
-    c = Conv(a, paks)
+    c = Conv(a, paks, short_path(out) if os.path.isdir(out) else out)
 
     if a.list or a.check:
         bad = 0
