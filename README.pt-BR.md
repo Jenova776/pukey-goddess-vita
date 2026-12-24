@@ -50,8 +50,7 @@ python tools/convert_all.py --game "C:\Program Files (x86)\Steam\steamapps\commo
 Sem `--game`, o script procura nas bibliotecas da Steam. Ele compila os conversores, faz as 13 etapas, confere cada uma e, se for interrompido,
 **continua de onde parou** com o mesmo comando. `--list` mostra o que falta.
 
-Quase tudo leva poucos minutos; uma das etapas (`vis`, visibilidade do cenário) levou ~45 min com 4 threads. Dá para deixá-la para depois com
-`--skip vis`: o jogo roda igual, só desenha mais do que precisa ao andar.
+Leva uns 5 minutos num PC mediano.
 
 ### 3. Copiar para o Vita
 

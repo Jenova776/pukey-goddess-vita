@@ -9,7 +9,8 @@ Nothing produced here may be redistributed: it all derives from the game files.
   --list          show the stages and the state of each one
   --check         only check what already exists in the output
   --only a,b      run only these stages (and any missing ones they depend on)
-  --skip a,b      skip stages (e.g. --skip vis: per-cell visibility takes ~45 min; without it the game runs, slightly slower)
+  --skip a,b      skip stages (--list shows their names)
+  --compute-vis   compute the scene visibility again (~45 min) instead of using the precomputed tools/vis_cells.xz
   --force         redo the requested stages even if they are ready
   --adopt         accept files already in the output (made before this script) after checking them
   --vita FOLDER   where to build the folder to copy (default: copy_to_vita next to --out)
@@ -32,6 +33,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pk_paths  # noqa: E402
+import vis_pack  # noqa: E402
 
 ROOT, NAME = pk_paths.ROOT, pk_paths.NAME
 PAK_FILES = [NAME + "-Windows.pak", NAME + "-Windows.utoc", NAME + "-Windows.ucas", "global.utoc", "global.ucas"]
@@ -43,6 +45,10 @@ EXES = ("ios_test", "pak_test", "tex_convert", "light_bake", "ui_test")
 
 class Fail(Exception):
     pass
+
+
+class Skipped(Exception):
+    """An optional stage that cannot be done here."""
 
 
 def define(header, name):
@@ -175,6 +181,13 @@ class Conv:
         os.replace(self.out + "/uimask.bin.part", self.out + "/uimask.bin")
 
     def do_vis(self):
+        if not self.a.compute_vis:
+            try:
+                vis_pack.unpack(self.out + "/light.bin", os.path.join(ROOT, "tools", "vis_cells.xz"), self.out + "/vis.bin")
+                return
+            except (vis_pack.Mismatch, OSError) as x:
+                raise Skipped(f"the precomputed visibility does not fit this conversion ({x}). The game runs without it, a little slower while "
+                              "walking; to compute it here (~45 min), run again with --compute-vis")
         bash = self.msys + "/usr/bin/bash.exe" if self.msys else shutil.which("bash")
         if not bash:
             raise Fail("the MSYS2 bash is missing (--msys2)")
@@ -349,7 +362,7 @@ STAGES = {
                  "smalltex.bin"),
     "uimask": ("visible parts of the UI", ["schema", "tex", "font", "smalltex"], "seconds",
                lambda: define("pk_uimask.h", "PK_UIMASK_VERSION"), "uimask.bin"),
-    "vis": ("per-cell visibility", ["schema", "light", "collide"], "45 min", lambda: define("pk_vis.h", "PK_VIS_VERSION"), "vis.bin"),
+    "vis": ("per-cell visibility", ["schema", "light", "collide"], "seconds", lambda: define("pk_vis.h", "PK_VIS_VERSION"), "vis.bin"),
     "texlz": ("all textures in one compressed file", ["schema", "tex", "worldtex", "smalltex", "look"], "seconds",   # always last
               lambda: (define("pk_texlz.h", "PK_TEXLZ_VERSION"), define("pk_texpack.h", "PK_TEXPACK_VERSION"),
                        define("pk_lookdata.h", "PK_LOOKDATA_VERSION")), "texlz.bin"),
@@ -444,7 +457,7 @@ def main():
     ap.add_argument("--vpk", default="")
     ap.add_argument("--jobs", type=int, default=3, help="videos at the same time")
     ap.add_argument("--threads", type=int, default=max(1, (os.cpu_count() or 4) - 2), help="processors used by the vis stage")
-    for x in ("list", "check", "force", "adopt"):
+    for x in ("list", "check", "force", "adopt", "compute-vis"):
         ap.add_argument("--" + x, action="store_true")
     a = ap.parse_args()
     only, skip = pick(a.only, "--only"), pick(a.skip, "--skip")
@@ -504,7 +517,7 @@ def main():
         for i, st in enumerate(want, 1):
             print(f"[{i}/{len(want)}] {st}: {STAGES[st][0]}", flush=True)
             ok, why = c.ready(st)
-            if ok and not (a.force and (not only or st in only)):
+            if ok and not (a.force and (not only or st in only)) and not (st == "vis" and a.compute_vis and "vis" in only):
                 print(f"   already done: {why}")
                 continue
             if a.adopt and st not in c.state:
@@ -515,7 +528,10 @@ def main():
                     continue
                 except Fail as x:
                     print(f"   cannot be accepted ({x}); redoing")
-            c.stage(st)
+            try:
+                c.stage(st)
+            except Skipped as x:
+                print(f"   skipped: {x}")
     except Fail as x:
         sys.exit(f"[ERROR] stage stopped: {x}\nFix it and run the same command again: it resumes from this stage.")
     except KeyboardInterrupt:

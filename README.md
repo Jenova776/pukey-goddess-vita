@@ -50,8 +50,7 @@ python tools/convert_all.py --game "C:\Program Files (x86)\Steam\steamapps\commo
 Without `--game`, the script searches your Steam libraries. It builds the converters, runs the 13 stages, checks each one and, if interrupted,
 **resumes where it stopped** when you run the same command again. `--list` shows what is missing.
 
-Almost everything takes a few minutes; one stage (`vis`, scene visibility) took ~45 min with 4 threads. You can postpone it with `--skip vis`:
-the game looks the same, it just draws more than it needs to while you walk.
+It takes about 5 minutes on a mid-range PC.
 
 ### 3. Copy to the Vita
 
