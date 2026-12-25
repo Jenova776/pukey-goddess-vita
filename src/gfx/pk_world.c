@@ -141,7 +141,9 @@ struct PkWorld {
     int             post_on;                  /* quadro atual desenhado na textura do pk_post */
     /* cena fixa guardada e quadro repetido (ver "cena fixa" abaixo) */
     uint64_t        sc_key, sc_last, dyn_key; /* do conteudo guardado; do quadro anterior; do que se mexe no quadro anterior */
-    int             sc_ok, sc_same, sc_gen, dyn_ok, sc_bad, sc_checked;
+    int             sc_ok, sc_same, sc_gen, dyn_ok, sc_bad, sc_checked, sc_tries;
+    unsigned        sc_wait;
+    uint64_t        sc_badkey;
     int             covered;                  /* algo opaco cobre a tela (pk_world_set_covered) */
     float           sc_emi[3];
     /* redesenho parcial (ver "so o que mudou") */
@@ -212,7 +214,9 @@ int pk_world_trim(PkWorld *w, uint32_t idle)
     for (int i = 0; w && i < w->ntex; i++) {
         TexEntry *t = &w->texs[i];
         if (!t->ok || t->fixed || g_wframe - t->used <= idle) continue;
-        if (!strstr(t->path, "_Wave") && (!strstr(t->path, "/Art/Character/Fam/") || strstr(t->path, "T_FAM_STAND"))) continue;
+        /* 8 MB por alma (8 quadros de 1024x1024) e os efeitos das cartas: sem isto o heap so crescia (106 de 128 MB com 3 almas no Vita real) */
+        if (!strstr(t->path, "_Wave") && !strstr(t->path, "/Character/Ghost/") && !strstr(t->path, "TRICKEFFECT") &&
+            (!strstr(t->path, "/Art/Character/Fam/") || strstr(t->path, "T_FAM_STAND"))) continue;
         pk_texture_free(&t->tex);
         t->ok = 0;
         t->gone = 1;
@@ -1454,12 +1458,15 @@ static int scene_cached(PkWorld *w, const unsigned char *vis, const float cam[16
     w->dyn_ok = 1;
     if (tudo && rep) return 3;
     if (!on || w->sc_bad) return 0;
+    if (w->sc_wait && (w->sc_tries > 1 && (g_wframe < w->sc_wait || (w->sc_tries > 3 && h == w->sc_badkey)))) return 0;   /* conferencia recusada: ver scene_check */
     if (w->sc_ok && h == w->sc_key && w->sc_gen == pk_post_static_gen()) return 2;
     return w->sc_same >= 2 ? 1 : 0;
 }
 
-/* uma vez por sessao: a cena montada com a parte guardada tem de sair igual a desenhada inteira; se o aparelho nao fizer a copia da
- * profundidade direito, desliga */
+/* uma vez por sessao: a cena montada com a parte guardada tem de sair igual a desenhada inteira. No Vita real a 1a conferencia falha
+ * quando cai na busca (causa nao achada; na partida passa, e as fotos da busca com a cena guardada saem certas), e uma falha so
+ * desligava tudo ate fechar o jogo (partida de 52 para 37 FPS). Agora refaz na hora; se falhar de novo, espera 2 s, depois 4 s;
+ * da 4a recusa em diante tambem exige outra vista, e desliga de vez na 6a. Quadro recusado mostra a cena inteira. */
 static void scene_check(PkWorld *w, const unsigned char *vis, const float vp[16], const float pr[16], const float cam[16], const float *light)
 {
     enum { ROWS = 24 };
@@ -1467,7 +1474,7 @@ static void scene_check(PkWorld *w, const unsigned char *vis, const float vp[16]
     if (!a) return;
     uint64_t t0 = sceKernelGetProcessTimeWide();
     PkWorldStats st = w->st;
-    int n = pk_post_read_scene(a, ROWS, NULL), max = 0, dif = 0, vivo = 0;
+    int n = pk_post_read_scene(a, ROWS, NULL), max = 0, dif = 0, vivo = 0, x0 = 9999, x1 = -1, y0 = 9999, y1 = -1, rw = n / (ROWS * 4);
     pk_post_begin();
     draw_scene(w, 0, vis, vp, pr, cam, light);
     pk_post_read_scene(b, ROWS, NULL);
@@ -1475,6 +1482,10 @@ static void scene_check(PkWorld *w, const unsigned char *vis, const float vp[16]
         int e = abs(a[i] - b[i]);
         if (e > max) max = e;
         dif += e > 3;
+        if (e > 3) {
+            int x = i / 4 % rw, y = i / 4 / rw;
+            x0 = x < x0 ? x : x0; x1 = x > x1 ? x : x1; y0 = y < y0 ? y : y0; y1 = y > y1 ? y : y1;
+        }
         vivo += b[i] != b[i & 3];
     }
     free(a);
@@ -1484,9 +1495,19 @@ static void scene_check(PkWorld *w, const unsigned char *vis, const float vp[16]
         pk_logf("[WORLD] cena guardada: a leitura da tela voltou lisa, NADA conferido");
         return;
     }
-    w->sc_bad = dif > n / 1000;
+    int bad = dif > n / 1000;
+    static int s_force = -1;   /* diag_cena com N: as N primeiras conferencias contam como recusadas (teste das tentativas) */
+    if (s_force < 0) { FILE *f = fopen("ux0:data/pukey/diag_cena", "rb"); if (!f || fscanf(f, "%d", &s_force) != 1) s_force = 0; if (f) fclose(f); }
+    if (s_force > 0) { s_force--; bad = 1; }
+    if (bad) {
+        w->sc_ok = w->sc_same = w->sc_checked = w->dt_ok = 0;
+        w->sc_badkey = w->sc_last;
+        w->sc_wait = g_wframe + (120u << w->sc_tries) / 2;
+        w->sc_bad = ++w->sc_tries >= 6;
+    } else w->sc_wait = 0;
     pk_logf("[WORLD] cena guardada x inteira: maior diferenca %d, %d de %d valores acima de 3 (%d diferentes do 1o pixel), %u ms%s", max, dif, n, vivo,
-            (unsigned)((sceKernelGetProcessTimeWide() - t0) / 1000), w->sc_bad ? ": DESLIGADA" : "");
+            (unsigned)((sceKernelGetProcessTimeWide() - t0) / 1000), w->sc_bad ? ": DESLIGADA" : bad ? ": recusada, tenta de novo" : "");
+    if (bad) pk_logf("[WORLD] diferenca em x %d a %d, linhas %d a %d de %d; vista %d, luz %d, %d quads, video %d", x0, x1, y0, y1, ROWS, w->view, w->lset, w->nquads, w->video_tex != 0);
 }
 
 /* ---- so o que mudou ----

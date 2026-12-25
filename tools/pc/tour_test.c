@@ -61,6 +61,8 @@ int main(int argc, char **argv)
     CHECK(all <= PK_TOUR_MAX, "trechos demais");
     run(&t, argv[1], "100 so=2-3", 4);
     CHECK(t.fps[0][1] > 59.0f && t.fps[0][1] < 61.0f && t.fps[1][2] > 49.0f && t.fps[1][2] < 51.0f && t.fps[0][0] == 0.0f, "FPS %f %f", t.fps[0][1], t.fps[1][2]);
+    run(&t, argv[1], "uma so=2-3", 2);
+    CHECK(t.npass == 1 && t.fps[0][2] > 59.0f && t.fps[1][2] == 0.0f, "uma resolucao: %f %f", t.fps[0][2], t.fps[1][2]);
     run(&t, argv[1], "", all * 2);
     int world = -1, l3 = -1, res = -1, mouth = -1;
     for (int i = 0; i < pk_proof_count(); i++) {

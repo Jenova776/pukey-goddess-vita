@@ -19,7 +19,7 @@ static inline int pk_pilot_way(const float pos[3], float tx, float ty, float *dx
         else if (z < 3) k = z == 1 ? 2 : 3;
         else if (z == 3) k = pos[1] < -50.0f ? 4 : 3;
         else if (left_pt) k = pos[1] > -300.0f && pos[0] > 400.0f ? 5 : -1;
-        else if (*dx * *dx + *dy * *dy > 175.0f * 175.0f) k = 5;
+        else if (*dx * *dx + *dy * *dy > 200.0f * 200.0f) k = 5;   /* a armadura (9) fica a 192 cm do ponto 5 */
     } else if (z) {
         k = z == 4 ? 4 : z == 3 ? (pos[1] < -65.0f ? 3 : 2) : z == 2 ? 1 : 0;
         if (z == 4 && pos[1] > -150.0f) k = 3;

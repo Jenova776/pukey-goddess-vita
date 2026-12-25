@@ -39,6 +39,9 @@ static const PkTourSeg k_seg[] = {
     { "evento 110 (chaves)", PK_TOUR_SCRIPT, 4, EV "EVENT_110/CS_EVENT_110_00", 60.0f, 0 },
     { "evento 230 (copos)", PK_TOUR_SCRIPT, 4, EV "EVENT_230/CS_EVENT_230_00", 60.0f, 0 },
     { "final 9 (chuvisco)", PK_TOUR_SCRIPT, 1, EV "EVENT_END09/CS_EVENT_END09_00", 90.0f, 0 },
+    { "almas: truque, comum e chave de prata", PK_TOUR_MATCH, 1, NULL, 170.0f, PK_TF_SEARCH | PK_TF_SOUL },
+    { "botoes de ajuda (?) e bonus da bebida", PK_TOUR_MATCH, 3, NULL, 60.0f, PK_TF_HELP | PK_TF_CARDS },
+    { "final 10 (creditos)", PK_TOUR_SCRIPT, 1, EV "EVENT_END10/CS_EVENT_END10_00", 130.0f, 0 },
 };
 #define NSEG ((int)(sizeof(k_seg) / sizeof(k_seg[0])))
 
@@ -47,7 +50,7 @@ static const char *const k_phase[PKT_PHASES] = {
 };
 
 int pk_tour_count(void) { return NSEG; }
-const PkTourSeg *pk_tour_seg(const PkTour *t) { return t->on && t->pass < PK_TOUR_PASSES && t->seg < NSEG ? &k_seg[t->seg] : NULL; }
+const PkTourSeg *pk_tour_seg(const PkTour *t) { return t->on && t->pass < t->npass && t->seg < NSEG ? &k_seg[t->seg] : NULL; }
 const char *pk_tour_res(int pass) { return pass ? "960x544" : "720x408"; }
 
 /* no log e no relatorio */
@@ -79,7 +82,7 @@ static void pass_begin(PkTour *t)
     char b[96];
     t->seg = t->first;
     pk_proof_pass(t->pass);
-    snprintf(b, sizeof(b), "\n===== PASSADA %d de %d: cena em %s =====", t->pass + 1, PK_TOUR_PASSES, pk_tour_res(t->pass));
+    snprintf(b, sizeof(b), "\n===== PASSADA %d de %d: cena em %s =====", t->pass + 1, t->npass, pk_tour_res(t->pass));
     out(t, b, "a");
 }
 
@@ -90,6 +93,7 @@ void pk_tour_begin(PkTour *t, const char *report, const char *opt)
     const char *so = strstr(opt, "so=");
     memset(t, 0, sizeof(*t));
     t->on = 1;
+    t->npass = strstr(opt, "uma") ? 1 : PK_TOUR_PASSES;
     t->last = NSEG - 1;
     if (so) {
         int n = sscanf(so + 3, "%d-%d", &a, &z);
@@ -100,7 +104,8 @@ void pk_tour_begin(PkTour *t, const char *report, const char *opt)
     snprintf(t->path, sizeof(t->path), "%s", report);
     clear(t);
     pk_proof_start();
-    snprintf(b, sizeof(b), "PUKEY GODDESS VITA - teste automatico (trechos %d a %d de %d, duracao %d%%, nas duas resolucoes)", t->first + 1, t->last + 1, NSEG, t->percent);
+    snprintf(b, sizeof(b), "PUKEY GODDESS VITA - teste automatico (trechos %d a %d de %d, duracao %d%%, %s)", t->first + 1, t->last + 1, NSEG, t->percent,
+             t->npass > 1 ? "nas duas resolucoes" : "so em 720x408");
     out(t, b, "w");
     pass_begin(t);
 }
@@ -108,11 +113,12 @@ void pk_tour_begin(PkTour *t, const char *report, const char *opt)
 void pk_tour_tables(PkTour *t, const char *why)
 {
     char b[160];
-    int passes = t->pass > 0 ? 2 : 1;
-    snprintf(b, sizeof(b), "\n===== RESULTADO (%s) =====\n%-34s %9s %9s", why, "FPS medio", "720x408", "960x544");
+    int passes = t->npass > 1 && t->pass > 0 ? 2 : 1;
+    snprintf(b, sizeof(b), "\n===== RESULTADO (%s) =====\n%-34s %9s %9s", why, "FPS medio", "720x408", passes > 1 ? "960x544" : "");
     out(t, b, "a");
     for (int i = t->first; i <= t->last; i++) {
-        char c[2][12] = { "-", "-" };
+        char c[2][12] = { "-", "" };
+        if (passes > 1) strcpy(c[1], "-");
         for (int p = 0; p < 2; p++) if (t->fps[p][i] > 0.0f) snprintf(c[p], sizeof(c[p]), "%.1f", (double)t->fps[p][i]);
         snprintf(b, sizeof(b), "%-34s %9s %9s", k_seg[i].name, c[0], c[1]);
         out(t, b, "a");
@@ -188,9 +194,9 @@ void pk_tour_next(PkTour *t, const char *why)
     t->seg++;
     clear(t);
     if (t->seg <= t->last) return;
-    if (++t->pass < PK_TOUR_PASSES) { pass_begin(t); return; }
-    t->pass = PK_TOUR_PASSES;
+    if (++t->pass < t->npass) { pass_begin(t); return; }
+    t->pass = t->npass;
     pk_tour_tables(t, "teste completo");
     pk_proof_stop();
-    out(t, "\nfim dos trechos; a medicao detalhada por efeito segue abaixo e no log.txt ([BENCH])", "a");
+    if (t->npass > 1) out(t, "\nfim dos trechos; a medicao detalhada por efeito segue abaixo e no log.txt ([BENCH])", "a");
 }

@@ -1578,7 +1578,7 @@ static void sw_mouth_tick(SearchWorld *w, const PkVideoFrame *vf, const char *mo
     if (v >= 0 && t >= 0.0f && v != w->mouth_voice) {   /* ja abriu: o .uasset esta na memoria (pk_prefetch.h) */
         int n = pk_mouth_voice(mo, w->schema, w->ios, g_voice_path);
         w->mouth_voice = v;
-        if (n <= 0) pk_logf("[BOCA] %s sem envelope (%d)", g_voice_path, n);
+        if (n <= 0) pk_logf(strstr(g_voice_path, "/Voice/") ? "[BOCA] %s sem envelope (%d)" : "[BOCA] %s nao e fala gravada: sem boca (%d)", g_voice_path, n);
     }
     int st = pk_mouth_tick(mo, dt, v == w->mouth_voice ? t : -1.0f);
     if (g_debug_mouth) st = 1 + (int)(sceKernelGetProcessTimeWide() / 1000000 & 1);
@@ -2722,7 +2722,13 @@ static void clocks_check(void)
 #define TOUR_SHOTS  PK_DATA_DIR "/teste"
 #define TOUR_SAVE   PK_DATA_DIR "/teste/save_teste.dat"
 static uint32_t g_tour_files;
-static int g_tour_stress;
+static int g_tour_stress, g_tour_quit;
+static uint32_t tour_soul(const char *id)   /* FNV-1a do SoulID, como hash_id do pk_soul.c */
+{
+    uint32_t h = 2166136261u;
+    for (; *id; id++) h = (h ^ (uint8_t)*id) * 16777619u;
+    return h;
+}
 
 /* saves e configuracoes do jogador: o teste nao pode mexer neles */
 static uint32_t tour_files_hash(void)
@@ -2747,7 +2753,7 @@ static void tour_setup(PkProgress *prog)
     memset(&g_retry, 0, sizeof(g_retry));
     pk_save_default(&n);
     g_debug_evt[0] = 0;
-    g_debug_skip = g_debug_menu = g_debug_room = 0;
+    g_debug_skip = g_debug_menu = g_debug_room = g_debug_help = 0;
     g_debug_pose[0] = g_debug_cards[0] = 0;
     g_debug_diff = 7;
     g_debug_cont = 1;
@@ -2755,6 +2761,7 @@ static void tour_setup(PkProgress *prog)
     if (!sg) {
         g_tour.on = 0;
         g_debug_bench = 1;   /* antes de qualquer gravacao: save_write continua bloqueado */
+        g_tour_quit = g_tour.npass < 2;   /* " uma": sem a medicao detalhada, fecha no fim deste quadro */
         pk_tour_out(&g_tour, tour_files_hash() == g_tour_files ? "arquivos do jogador (saves e configuracoes): intactos"
                                                                : "arquivos do jogador (saves e configuracoes): MUDARAM durante o teste");
         g_save = n;
@@ -2769,6 +2776,14 @@ static void tour_setup(PkProgress *prog)
     if (sg->flags & PK_TF_MENU) g_debug_menu = 1;
     if (sg->flags & PK_TF_CARDS) snprintf(g_debug_cards, sizeof(g_debug_cards), "4,8,6,1@50@3@2");   /* mao @ alcool @ nivel @ medidor da regra */
     if (sg->flags & PK_TF_SEARCH) { g_save.srch_on = g_save.srch_win = 1; g_save.srch_left = 2; }
+    if (sg->flags & PK_TF_SOUL) {   /* gramofone, quadro da esquerda e armadura; o SpotID e o indice */
+        g_save.srch_left = 3;
+        g_save.coins = 500;
+        g_save.srch_soul[3] = tour_soul("SOULS_UNIQUE_SLOTH01");
+        g_save.srch_soul[8] = tour_soul("SOULS_COMMON_BLESSED01");
+        g_save.srch_soul[9] = tour_soul("SOULS_SPECIAL_SILVER01");
+    }
+    if (sg->flags & PK_TF_HELP) { g_debug_help = 1; g_save.bar_pending = 1; }
     if (sg->flags & PK_TF_KEY) g_save.keys_owned = g_save.keys_ever = 2;   /* ouro */
     if (sg->flags & PK_TF_DOOR) snprintf(g_debug_pose, sizeof(g_debug_pose), "-320,22,180,0/600,-115,0,0");   /* banheiro / entrada */
     if (sg->flags & PK_TF_ROOM) g_save.fam_in_room = g_debug_room = 1;
@@ -2894,6 +2909,7 @@ static void tour_mem(void)
 {
     struct mallinfo mi = mallinfo();
     snprintf(g_tour.note, sizeof(g_tour.note), "   memoria: heap %u de 128 MB em uso, vram livre %u KB", (unsigned)mi.uordblks >> 20, (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10));   /* no Vita3K o numero da vram nao vale */
+    pk_logf("[TESTE] memoria %s: %u MB", (unsigned)mi.uordblks > (100u << 20) ? "ALTA" : "no fim do trecho", (unsigned)mi.uordblks >> 20);
 }
 
 static int tour_title(PkWidgetSys *ws, const char *what)   /* 1 = o titulo da moldura esta na tela */
@@ -4039,6 +4055,8 @@ int main(void) {
                         if (g_sw.help.bottle < 0 && k >= 60 && k < 240) { if (k % 20 == 0) cdir = 1; }
                         else if (g_sw.help.bottle >= 0 && (k == 300 || k == 360)) cdir = k == 300 ? 3 : 4;
                         else if (g_sw.help.bottle >= 0 && k == 420) pressed |= SCE_CTRL_CIRCLE;
+                        if (g_tour.on && k == 440) { tap = 1; tap_x = 960.0f; tap_y = 60.0f; nx = 1; }   /* toque no vazio: nada pode mudar */
+                        if (g_tour.on && k == 460) pk_logf("[TESTE] toque no vazio%s", chobi->choice->pressed < 0 ? ": nada mudou" : " DIFERENTE: a mao foi acionada");
                     }
                     if (chobi->choice->pressed >= 0 || g_sw.help.focus >= 0 || g_sw.help.bottle >= 0 || pk_chobi_modal_open(chobi)) s_mo = 0;
                     else if (++s_mo == PILOT_HOLD) {
@@ -4063,7 +4081,8 @@ int main(void) {
                 if (!g_sw.check.mode) {   /* botoes "?" */
                     int hok = (pressed & SCE_CTRL_CROSS) != 0, hback = (pressed & SCE_CTRL_CIRCLE) != 0;
                     static float s_ht;
-                    static int s_htc;
+                    static int s_htc, s_hg;
+                    if (s_hg != g_tour.gen) { s_hg = g_tour.gen; s_ht = 0.0f; s_htc = 0; }
                     if (g_debug_help && !s_htc && g_sw.mg && g_sw.mg->trick && g_sw.mg->trick->has_ws) { s_htc = 1; s_ht = 0.0f; }   /* de novo nas cartas */
                     if (g_debug_help && s_ht < 12.5f && (g_sw.help.focus >= 0 || g_sw.help.dlg_on || pk_chobi_modal_open(chobi) ||
                         (chobi->choice && (chobi->choice->ext || g_sw.soul_state)) || (g_sw.mg && g_sw.mg->trick && g_sw.mg->trick->has_ws))) {
@@ -4294,7 +4313,8 @@ int main(void) {
                 static uint8_t s_skip[PK_INTERACT_MAX];
                 static int s_gen;
                 if (s_gen != g_tour.gen) { s_gen = g_tour.gen; memset(s_skip, 0, sizeof(s_skip)); }
-                int k = g_sw.won ? pk_interact_find(g_sw.it, 5) : -1;   /* primeiro a pilha de livros (lista de recados) */
+                const PkTourSeg *tseg = pk_tour_seg(&g_tour);
+                int k = g_sw.won && !(tseg && (tseg->flags & PK_TF_SOUL)) ? pk_interact_find(g_sw.it, 5) : -1;   /* primeiro a pilha de livros (lista de recados) */
                 if (k >= 0 && (s_skip[k] || !g_sw.it->pt[k].active)) k = -1;
                 /* antes, coelhos, quadros e almas sorteadas (as recusadas ou fora de alcance em 12 s ficam para tras) */
                 for (int i = 0; i < g_sw.it->npt && k < 0; i++)
@@ -4667,7 +4687,7 @@ int main(void) {
         pk_hitch_mark(PK_HP_SWAP);
         pk_hitch_frame();
         pk_uiw_tick();
-        if (b_end) break;
+        if (b_end || g_tour_quit) break;
         PK_AT("limpeza de memoria");
         if (g_tour_stress) { if (frame % 45 == 44) mem_trim(world, 30, "teste"); }   /* " solta": libera e recarrega o tempo todo */
         else if (frame % 300 == 299 && (unsigned)mallinfo().uordblks > MEM_HIGH) mem_trim(world, 600, "memoria alta");
