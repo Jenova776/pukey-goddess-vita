@@ -6,6 +6,7 @@
 
 #include "pk_growth.h"
 #include "pk_run.h"
+#include "pk_trophy.h"
 #include "pk_smesh.h"   /* pk_game_path_to_ios */
 
 #ifdef __vita__
@@ -54,17 +55,17 @@ int pk_mgext_set(PkMainGame *m, const char *prop, double v)
             m->level_wins += iv;
             MX_LOG("[MAIN] desafio: pula %d rodadas (-%d moedas), proxima %d", iv, k_skip[i].cost, m->level_wins + 1);
         }
-    } else if (!strncmp(prop, "Achievement:", 12)) {   /* registro local, sem PSN */
+    } else if (!strncmp(prop, "Achievement:", 12)) {   /* comando Unlock dos scripts */
         const char *d = strpbrk(prop + 12, "0123456789");
         int id = 0;
         if (d) sscanf(d, "%d", &id);
-        /* 1..31 no proprio bit, 32 no bit 0 */
+        if (id > 0) pk_trophy_unlock(id);
+        /* registro da v1.0.x, mantido no save: 1..31 no proprio bit, 32 no bit 0 */
         if (id > 0 && id <= 32 && !(m->save_res[PKR_ACHIEVEMENTS] >> (id & 31) & 1u)) {
             m->save_res[PKR_ACHIEVEMENTS] |= 1u << (id & 31);
             if (m->host.on_save) m->host.on_save(m->host.user);
         }
         MX_LOG("[MAIN] conquista %s (0x%x)", prop + 12, (unsigned)m->save_res[PKR_ACHIEVEMENTS]);
-        if (id > 32) MX_LOG("[UNIMPLEMENTED] conquista %d fora do registro local (32 bits)", id);
     } else if (!strcmp(prop, "SetPresentationLevel")) {   /* visual do nivel (CS_EVENT_230_00) ate a proxima partida */
         m->present_lv = (int)v;
         MX_LOG("[MAIN] nivel do visual: %d", m->present_lv);

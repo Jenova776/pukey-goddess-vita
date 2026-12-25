@@ -347,10 +347,12 @@ static PkWDraw *image(PkOverlay *o, const char *res, float cx, float cy, float w
 }
 
 /* ax: 0 a partir de x, 0,5 centrado em x, 1 termina em x; y = centro da linha */
-static void text(PkOverlay *o, const char *s, const char *font, float pt, float x, float y, float ax, const uint8_t c[4], float a)
+static void text(PkOverlay *o, const char *s, const char *font, float pt, float x, float y, float ax, const uint8_t c[4], float a, float ls)
 {
     float w = 0.0f, lh = pt * 1.6f, bl = pt * 1.2f;
+    int n = ls != 0.0f ? pk_widget_letters(s) : 0;
     if (o->host.measure) o->host.measure(o->host.user, font, pt, s, &w, &lh, &bl);
+    if (n > 1) w += (float)(n - 1) * ls;
     PkWDraw *d = add(o);
     if (!d) return;
     d->kind = 1;
@@ -362,6 +364,7 @@ static void text(PkOverlay *o, const char *s, const char *font, float pt, float 
     d->w = w;
     d->h = lh;
     d->baseline = bl;
+    d->ls = ls;
     memcpy(d->rgba, c, 4);
     d->rgba[3] = (uint8_t)((float)c[3] * a + 0.5f);
 }
@@ -376,9 +379,9 @@ static void roll_rows(PkOverlay *o, float top, float cx, float y0, float y1, flo
         if (y > y1) break;
         if (r->style == STYLE_LOGO) { image(o, ROLL_LOGO, cx, y + 80.0f, 543.33f, 160.0f, 0.0f, a); continue; }
         float pt = style_size(r->style), mid = y + pt;
-        if (r->col[0][0]) text(o, r->col[0], FONT_MAIN, 26.0f, cx - ROLL_GAP * 0.5f, mid, 1.0f, white, a);
-        if (r->col[1][0]) text(o, r->col[1], FONT_MAIN, pt, cx, mid, 0.5f, r->style == 3 ? gold : white, a);
-        if (r->col[2][0]) text(o, r->col[2], FONT_MAIN, 32.0f, cx + ROLL_GAP * 0.5f, mid, 0.0f, white, a);
+        if (r->col[0][0]) text(o, r->col[0], FONT_MAIN, 26.0f, cx - ROLL_GAP * 0.5f, mid, 1.0f, white, a, 0.0f);
+        if (r->col[1][0]) text(o, r->col[1], FONT_MAIN, pt, cx, mid, 0.5f, r->style == 3 ? gold : white, a, 0.0f);
+        if (r->col[2][0]) text(o, r->col[2], FONT_MAIN, 32.0f, cx + ROLL_GAP * 0.5f, mid, 0.0f, white, a, 0.0f);
     }
 }
 
@@ -435,7 +438,9 @@ void pk_overlay_update(PkOverlay *o, float dt)
                 rect(o, 0.0f, cy - bh * 0.5f, PK_W_LAYOUT_W, bh, it->band_rgb, a);
             }
             float k = it->scale_s > 0.0f && it->t < it->scale_s ? it->t / it->scale_s : 1.0f;
-            text(o, it->text, FONT_HEAD, h * 0.75f * (1.0f + (it->scale - 1.0f) * k), cx, cy, 0.5f, it->rgb, a);
+            /* fonte 0x144e55522..0x144e5559a: Size = round(Size % x altura x 0,0075), LetterSpacing 150 (ctor 0x144d85a56, o unico uso nao muda) */
+            float pt = fmaxf(floorf(h * 0.75f + 0.5f), 1.0f), sk = 1.0f + (it->scale - 1.0f) * k;
+            text(o, it->text, FONT_HEAD, pt * sk, cx, cy, 0.5f, it->rgb, a, pk_widget_letter(150.0f, pt) * sk);
         } else if (i == PK_OV_FLIP) {
             int f = (int)(it->t * o->fb.fps);
             if (o->autoclose && f >= o->fb.nframes) { it->on = 0; pk_flipbook_free(&o->fb); continue; }
@@ -456,7 +461,7 @@ void pk_overlay_update(PkOverlay *o, float dt)
         else {
             float x = 36.0f - 120.0f * (1.0f - it->a);
             image(o, KILL_BAND, x + 215.0f, 290.0f + 17.0f, 430.0f, 34.0f, 0.0f, it->a);
-            text(o, it->text, FONT_HEAD, 20.0f, x + 215.0f, 290.0f + 17.0f, 0.5f, it->rgb, it->a);
+            text(o, it->text, FONT_HEAD, 20.0f, x + 215.0f, 290.0f + 17.0f, 0.5f, it->rgb, it->a, 0.0f);
         }
     }
     noise_draw(o, dt);

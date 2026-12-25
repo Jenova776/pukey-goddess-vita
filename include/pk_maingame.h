@@ -152,6 +152,7 @@ typedef struct {
     PkWidgetSys run_ws;
     int         has_run, run_closing, run_has_video, run_done;
     PkWNode    *run_img, *run_dlg, *run_skip;
+    uint8_t     run_script;         /* a carta tem SkillScript */
     PkWAnim     run_an[3];                  /* 0 Fade, 1 Start, 2 Finish */
     uint8_t     run_ok[3], run_on[3];
     float       run_t[3], run_spd[3];

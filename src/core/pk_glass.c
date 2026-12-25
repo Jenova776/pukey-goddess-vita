@@ -784,7 +784,9 @@ void pk_glass_update(PkGlassSys *gs, float dt)
  * (0,0,35) + Location*0,5 e pitch*8 do Timeline (1,95 s em loop, SetNewTime(0..2), SetPlayRate(0,3..0,8)); escala
  * 1,3 com foco / 1,0. Numero (UpdateNumber): 0..9 = SM_DrinkPlane (0,1,10) fatia alcool%10 (+11 foco); >= 10 ou < 0 =
  * SM_DrinkPlane0/1 em (-4,1,10)/(4,1,10) (foco -3/3) com dezena (negativo: 22, foco 23) e unidade. Planos Shape_Plane
- * escala (0.075,0.1). Foco e Timeline_Popup so existem com o cursor do mouse (BeginCursorOver): sem uso aqui. */
+ * escala (0.075,0.1). Foco (ReceiveActorBegin/EndCursorOver 1607/1591; no controle vem dos proxies de garrafa do WB_Choise, 0x144e53790 e
+ * 0x144e53470, ver pk_help.h): IsFocused muda a escala, o numero e a posicao dos algarismos; o comeco toca Timeline_Popup do inicio se nao
+ * estiver tocando (0,5 s: z do Plane 0, 5, 0, 5, 0 cm a cada 0,1 s). */
 #define DRINK_BP   "/Game/Bacchus/Gameplay/MainGame/Drink/BP_Drink"
 #define BOARD_BP   "/Game/Bacchus/Gameplay/Prop/DrinkBoard/BP_DrinkBoard"
 #define BOARD_HIDE_Z 150.0f
@@ -804,11 +806,14 @@ int pk_glass_board_init(PkGlassSys *gs, const float root[3])
     gs->b_wob_len = timeline_read(gs->s, gs->ios, &p, "Timeline", &fe, &ve);
     curve_export(gs->s, gs->ios, &p, fe, -1, &gs->b_pitch);
     curve_export(gs->s, gs->ios, &p, ve, 0, &gs->b_loc);
+    gs->b_pop_len = timeline_read(gs->s, gs->ios, &p, "Timeline_Popup", &fe, &ve);
+    curve_export(gs->s, gs->ios, &p, ve, 2, &gs->b_pop);
+    gs->b_last = -1;
     pkg_close(&p);
     gs->board_ok = 1;
     gs->board_a = 0.0f;
-    GL_LOG("[GLASS] DrinkBoard em (%.0f %.0f %.0f): descida %.2f s, balanco das garrafas %.2f s (%d+%d chaves)", root[0],
-           root[1], root[2], gs->board_len, gs->b_wob_len, gs->b_pitch.n, gs->b_loc.n);
+    GL_LOG("[GLASS] DrinkBoard em (%.0f %.0f %.0f): descida %.2f s, balanco das garrafas %.2f s (%d+%d chaves), salto %.2f s (%d)", root[0],
+           root[1], root[2], gs->board_len, gs->b_wob_len, gs->b_pitch.n, gs->b_loc.n, gs->b_pop_len, gs->b_pop.n);
     return 0;
 }
 
@@ -816,6 +821,7 @@ void pk_glass_board_show(PkGlassSys *gs, const int *drink_ids, int n)
 {
     static const float pts[3][3] = { { -15.0f, 0.1f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 15.0f, -0.1f, 0.0f } };
     memset(gs->b, 0, sizeof(gs->b));
+    gs->b_last = -1;
     for (int i = 0; i < n && i < 3; i++) {
         PkBottle *b = &gs->b[i];
         const PkDrinkInfo *d = pk_glass_drink(gs, drink_ids[i]);
@@ -840,8 +846,39 @@ void pk_glass_board_hide(PkGlassSys *gs)
 
 float pk_glass_board_offset(const PkGlassSys *gs) { return -BOARD_HIDE_Z * gs->board_a; }
 
+int pk_glass_board_count(const PkGlassSys *gs)
+{
+    int n = 0;
+    if (!gs->board_ok || gs->board_hidden || gs->board_dir || gs->board_a < 1.0f) return 0;
+    while (n < 3 && gs->b[n].alive) n++;
+    return n;
+}
+
+int pk_glass_board_focused(const PkGlassSys *gs)
+{
+    for (int i = 0; i < 3; i++) if (gs->b[i].alive && gs->b[i].focus) return i;
+    return -1;
+}
+
+void pk_glass_board_focus(PkGlassSys *gs, int i)
+{
+    for (int k = 0; k < 3; k++) {
+        PkBottle *b = &gs->b[k];
+        int on = k == i && b->alive;
+        if (on == b->focus) continue;
+        b->focus = on;
+        if (!on) continue;
+        gs->b_last = k;
+        if (!b->pop_on) { b->pop_on = 1; b->pop_t = 0.0f; }
+    }
+}
+
 static void board_update(PkGlassSys *gs, float dt)
 {
+    for (int i = 0; i < 3; i++) {
+        PkBottle *b = &gs->b[i];
+        if (b->pop_on && (b->pop_t += dt) >= gs->b_pop_len) { b->pop_t = gs->b_pop_len; b->pop_on = 0; }
+    }
     if (gs->board_dir && gs->board_len > 0.0f) {
         gs->board_a += (float)gs->board_dir * dt / gs->board_len;
         if (gs->board_a >= 1.0f) { gs->board_a = 1.0f; gs->board_dir = 0; gs->board_rays = 1; }
@@ -1103,7 +1140,7 @@ static int bottles_draw(const PkGlassSys *gs, PkGlassQuad *out, int max)
                 float u = (float)corner[k][0], v = (float)corner[k][1];
                 q->xyz[k][0] = o[0] + (u * 100.0f - 50.0f) * 0.6f;
                 q->xyz[k][1] = o[1];
-                q->xyz[k][2] = o[2] + (1.0f - v) * 100.0f * 0.6f;
+                q->xyz[k][2] = o[2] + (1.0f - v) * 100.0f * 0.6f;   /* Plane; a aura (Plane1) nao salta */
                 q->uv[k][0] = u;
                 q->uv[k][1] = v;
             }
@@ -1114,12 +1151,13 @@ static int bottles_draw(const PkGlassSys *gs, PkGlassQuad *out, int max)
                 a->translucent = 1;
                 for (int k = 0; k < 6; k++) a->xyz[k][1] -= 1.0f;
             }
+            if (b->pop_on) for (int k = 0; k < 6; k++) q->xyz[k][2] += pk_curve_eval(&gs->b_pop, b->pop_t);
         }
         float wl = pk_curve_eval(&gs->b_loc, b->wob_t) * 0.5f;
         float pr = pk_curve_eval(&gs->b_pitch, b->wob_t) * 8.0f * 3.14159265f / 180.0f;
         float cp = cosf(pr), spn = sinf(pr);
         float sb[3] = { o[0], o[1], o[2] + 35.0f };
-        int a = d->alcohol, foc = 0;
+        int a = d->alcohol, foc = b->focus;
         if (a >= 10 || a < 0) {
             int s0 = a < 0 ? (foc ? 23 : 22) : (a / 10 + (foc ? 11 : 0)), s1 = (a < 0 ? -a : a) % 10 + (foc ? 11 : 0);
             num_quad(&out[n++], s0, sb, foc ? -3.0f : -4.0f, 1.0f, 10.0f, 0.075f, 0.1f, foc ? 1.3f : 1.0f, wl, cp, spn);

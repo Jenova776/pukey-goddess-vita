@@ -38,6 +38,11 @@ See [Limitations](#limitations).
    memory card (`ux0:`). If Windows asks, merge the folders; your save is kept.
 4. In VitaShell, install `pukey_vita.vpk`.
 
+### Updating from an older version
+
+**Already converted the game with v1.0.1? Do not convert again.** Download only `pukey_vita.vpk` and install it over the old one with VitaShell.
+The converted files on the memory card still work and your save is kept.
+
 If Windows shows "Windows protected your PC", click *More info* and *Run anyway*: the program is not signed. You can delete the folder when you are done.
 
 `copy_to_vita` takes almost no extra space when it is on the same drive as the game (it uses hard links: do not edit the files in it).
@@ -92,26 +97,34 @@ The first time each scene appears the game compiles shaders and may pause for a 
 | Left / right stick | walk / look (exploration) |
 | L / R | switch tabs in menus |
 | START | pause; hold during comic scenes to be asked about skipping |
+| SELECT | achievements (title screen and pause menu) |
 | START + SELECT | quit the game |
 | Touch screen | buttons, glasses and cards |
 
+## Achievements and trophies
+
+The 35 achievements of the Steam version are included, with a list (SELECT) and a notification.
+They can also be real Vita trophies, with the system notification: install the optional
+[NoTrpDrm](https://github.com/Rinnegatamante/NoTrpDrm) plugin. Without it, only the port's own list and notification are used.
+The platinum trophy and the bronze/silver/gold grades are this port's choice; Steam has neither. **Do not sync these trophies with PSN.**
+
 ## Performance
 
-Measured on a PS Vita with the 3D scene at 720×408 (default; the interface is always 960×544) and the **CPU at 500 MHz**. The port requests
-444 MHz by itself and keeps a higher clock if a plugin has set one; 444 MHz was not measured.
+Measured on a PS Vita with the 3D scene at 720×408 (default; the interface is always 960×544) and the CPU at 444 MHz, which the port requests by
+itself (no overclock plugin needed).
 
 | Section | Average FPS | Frames at 60 | Frames at 30 or more |
 | --- | --- | --- | --- |
-| Prologue | 58.7 | 92% | 99% |
+| Prologue | 57.2 | 91% | 99% |
 | Match, level 1 | 58.5 | 90% | 99% |
-| Match, level 2 | 54.8 | 79% | 99% |
-| Match, level 3 | 51.7 | 68% | 99% |
-| Match, level 4 | 54.6 | 79% | 99% |
-| Match, Challenge Mode (level 5) | 59.0 | 92% | 99% |
-| Exploration after a win, levels 1 to 4 | 55.9 to 59.8 | 81% to 97% | 99% |
-| Exploration after a loss, levels 1 and 3 | 51.4 to 59.1 | 63% to 92% | 99% |
+| Match, level 2 | 54.7 | 77% | 99% |
+| Match, level 3 | 52.3 | 70% | 99% |
+| Match, level 4 | 54.2 | 76% | 99% |
+| Match, Challenge Mode (level 5) | 58.5 | 89% | 99% |
+| Exploration after a win, levels 1 to 4 | 55.2 to 59.8 | 74% to 97% | 99% |
+| Exploration after a loss, levels 1 and 3 | 51.9 to 59.2 | 61% to 92% | 99% |
 
-There are short stalls when some scenes load; the longest measured was 0.5 s. The first time the game runs, shaders are
+There are short stalls when some scenes load; the longest measured was 0.7 s. The first time the game runs, shaders are
 still being compiled and the initial wait is longer (6.3 s was measured once).
 Settings → Resolution offers 960×544 (sharper and slower), and the frame rate can be limited to 30.
 
@@ -120,7 +133,7 @@ Settings → Resolution offers 960×544 (sharper and slower), and the frame rate
 - Some visual effects of the original are approximated or missing: film grain, depth-based outlines, smoke and light cone, card flames, liquid
   streaks on the scoreboard. Scene lighting is computed on the PC, per vertex.
 - The PC quality, window mode and keyboard options are not shown. Website buttons on the title screen ask before opening the browser.
-- Achievements are only recorded in the save file, with no screen. PC saves are not read.
+- PC saves are not read.
 - Other versions of the game may fail to convert or to run.
 
 When reporting a problem, attach `ux0:data/pukey/log.txt`. **Do not attach game files.**

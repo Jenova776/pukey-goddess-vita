@@ -8,6 +8,20 @@
 #include "pk_log.h"
 
 PkBench g_bench;
+const char *g_bench_report;
+
+static void blog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void blog(const char *fmt, ...)
+{
+    char b[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof(b), fmt, ap);
+    va_end(ap);
+    pk_logf("%s", b);
+    FILE *f = g_bench_report ? fopen(g_bench_report, "a") : NULL;
+    if (f) { fprintf(f, "%s\n", b); fclose(f); }
+}
 
 #define BUDGET_US 1200000u   /* por configuracao */
 #define SKIP 3               /* quadros descartados na troca */
@@ -38,7 +52,7 @@ static const struct { const char *name; unsigned flags; int stages, clocks; } k_
 
 static void clocks_log(const char *s)
 {
-    pk_logf("[BENCH] clocks %s: arm %d, bus %d, gpu %d, xbar %d MHz", s, scePowerGetArmClockFrequency(),
+    blog("[BENCH] clocks %s: arm %d, bus %d, gpu %d, xbar %d MHz", s, scePowerGetArmClockFrequency(),
             scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency());
 }
 
@@ -50,7 +64,7 @@ static void setup(void)
     if (k_cfg[c].clocks && !g_bench.clocks) {
         int a = scePowerSetBusClockFrequency(222), b = scePowerSetGpuXbarClockFrequency(166);
         g_bench.clocks = 1;
-        pk_logf("[BENCH] set bus 0x%x, xbar 0x%x", (unsigned)a, (unsigned)b);
+        blog("[BENCH] set bus 0x%x, xbar 0x%x", (unsigned)a, (unsigned)b);
         clocks_log("depois");
     }
     g_bench.frames = -SKIP;
@@ -63,9 +77,9 @@ void pk_bench_start(void)
     memset(&g_bench, 0, sizeof(g_bench));
     g_bench.on = 1;
     clocks_log("atuais");
-    pk_logf("[BENCH] livre: vram %u KB, ram %u KB, phycont %u KB", (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10),
+    blog("[BENCH] livre: vram %u KB, ram %u KB, phycont %u KB", (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10),
             (unsigned)(vglMemFree(VGL_MEM_RAM) >> 10), (unsigned)(vglMemFree(VGL_MEM_PHYCONT) >> 10));
-    pk_logf("[BENCH] colunas: desenho ate a GPU terminar (parte da CPU) | interface | desenhos, triangulos | quadros");
+    blog("[BENCH] colunas: desenho ate a GPU terminar (parte da CPU) | interface | desenhos, triangulos | quadros");
     setup();
 }
 
@@ -89,15 +103,15 @@ int pk_bench_frame(uint32_t cpu, uint32_t gpu, uint32_t ui, int draws, int tris)
     if (sceKernelGetProcessTimeWide() - g_bench.start < BUDGET_US) return 0;
     int n = g_bench.frames;
     float k = 1.0f / (1000.0f * (float)n);
-    pk_logf("[BENCH] vista %d %-36s %6.1f ms (%5.1f) | %5.1f | %d, %d | %d", pk_bench_view(), k_cfg[g_bench.idx % NCFG].name,
+    blog("[BENCH] vista %d %-36s %6.1f ms (%5.1f) | %5.1f | %d, %d | %d", pk_bench_view(), k_cfg[g_bench.idx % NCFG].name,
             (double)((float)g_bench.gpu * k), (double)((float)g_bench.cpu * k), (double)((float)g_bench.ui * k), draws, tris, n);
     if (g_bench.stages) {
         static const char *const nm[PK_BENCH_STAGES] = { "cena", "metade", "desfoque", "mascara", "brilho fino", "reducao",
             "gaussianas", "composicao", "embriaguez", "radial", "pulso", "comp event", "ampliacao", "nivel" };
         for (int i = 0; i < PK_BENCH_STAGES; i++)
-            if (g_bench.us[i]) pk_logf("[BENCH]     passe %-12s %6.2f ms", nm[i], (double)((float)g_bench.us[i] * k));
+            if (g_bench.us[i]) blog("[BENCH]     passe %-12s %6.2f ms", nm[i], (double)((float)g_bench.us[i] * k));
     }
-    if (++g_bench.idx >= NCFG * 2) { g_bench.on = 0; pk_logf("[BENCH] fim"); return 1; }
+    if (++g_bench.idx >= NCFG * 2) { g_bench.on = 0; blog("[BENCH] fim"); return 1; }
     setup();
     return 0;
 }

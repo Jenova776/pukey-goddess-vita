@@ -10,5 +10,7 @@ void pk_saver_write(const PkSave *sv, const char *path);
 void pk_saver_wait(void);
 /* erro da ultima gravacao desde a consulta anterior (0 = nenhum; valores do pk_file_replace) */
 int  pk_saver_error(void);
+/* quantas gravacoes deram certo ate agora */
+int  pk_saver_done(void);
 
 #endif

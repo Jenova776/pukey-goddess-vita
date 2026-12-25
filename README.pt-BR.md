@@ -38,6 +38,11 @@ Funcionam a abertura, o título, o prólogo, as partidas dos 5 níveis, a explor
    memória    (`ux0:`). Se o Windows perguntar, mescle as pastas; o save é mantido.
 4. No VitaShell, instale o `pukey_vita.vpk`.
 
+### Atualizando de uma versão anterior
+
+**Já converteu o jogo com a v1.0.1? Não converta de novo.** Baixe só o `pukey_vita.vpk` e instale por cima do antigo pelo VitaShell.
+Os arquivos convertidos que estão no cartão continuam valendo e o save é mantido.
+
 Se o Windows mostrar "O Windows protegeu o computador", clique em *Mais informações* e *Executar assim mesmo*: o programa não é assinado. No fim, a
 pasta pode ser apagada.
 
@@ -93,26 +98,34 @@ Na primeira vez que cada cena aparece o jogo compila shaders e pode parar alguns
 | Analógico esquerdo / direito | andar / olhar (exploração) |
 | L / R | trocar de aba nos menus |
 | START | pausa; em cena de quadrinhos, segurar pergunta se quer pular |
+| SELECT | conquistas (título e menu de pausa) |
 | START + SELECT | fecha o jogo |
 | Tela de toque | toca em botões, copos e cartas |
 
+## Conquistas e troféus
+
+As 35 conquistas da versão da Steam estão no port, com lista (SELECT) e aviso.
+Elas também podem ser troféus do próprio Vita, com o aviso do sistema: instale o plugin opcional
+[NoTrpDrm](https://github.com/Rinnegatamante/NoTrpDrm). Sem ele, valem só a lista e o aviso do port.
+A platina e os graus bronze/prata/ouro são escolha deste port; a Steam não tem. **Não sincronize esses troféus com a PSN.**
+
 ## Desempenho
 
-Medido num PS Vita com a cena 3D em 720×408 (padrão; a interface é sempre 960×544) e o **processador a 500 MHz**. O port pede 444 MHz
-por conta própria e mantém o clock maior se um plugin o tiver ajustado; a 444 MHz não foi medido.
+Medido num PS Vita com a cena 3D em 720×408 (padrão; a interface é sempre 960×544) e o processador a 444 MHz, que o port pede
+por conta própria (não precisa de plugin de overclock).
 
 | Trecho | FPS médio | Quadros a 60 | Quadros a 30 ou mais |
 | --- | --- | --- | --- |
-| Prólogo | 58,7 | 92% | 99% |
+| Prólogo | 57,2 | 91% | 99% |
 | Partida, nível 1 | 58,5 | 90% | 99% |
-| Partida, nível 2 | 54,8 | 79% | 99% |
-| Partida, nível 3 | 51,7 | 68% | 99% |
-| Partida, nível 4 | 54,6 | 79% | 99% |
-| Partida, Modo Desafio (nível 5) | 59,0 | 92% | 99% |
-| Exploração após vitória, níveis 1 a 4 | 55,9 a 59,8 | 81% a 97% | 99% |
-| Exploração após derrota, níveis 1 e 3 | 51,4 a 59,1 | 63% a 92% | 99% |
+| Partida, nível 2 | 54,7 | 77% | 99% |
+| Partida, nível 3 | 52,3 | 70% | 99% |
+| Partida, nível 4 | 54,2 | 76% | 99% |
+| Partida, Modo Desafio (nível 5) | 58,5 | 89% | 99% |
+| Exploração após vitória, níveis 1 a 4 | 55,2 a 59,8 | 74% a 97% | 99% |
+| Exploração após derrota, níveis 1 e 3 | 51,9 a 59,2 | 61% a 92% | 99% |
 
-Há travadas curtas ao carregar algumas cenas; a maior medida foi de 0,5 s. Na primeira vez que o jogo roda, os shaders ainda são compilados e a espera
+Há travadas curtas ao carregar algumas cenas; a maior medida foi de 0,7 s. Na primeira vez que o jogo roda, os shaders ainda são compilados e a espera
 no começo é maior (já foi medida em 6,3 s). Configurações → Resolução
 permite 960×544 (mais nítido e mais lento) e a taxa pode ser limitada a 30.
 
@@ -121,7 +134,7 @@ permite 960×544 (mais nítido e mais lento) e a taxa pode ser limitada a 30.
 - Alguns efeitos visuais do original são aproximados ou não existem: grão de filme, contorno por profundidade, fumaça e cone de luz, labaredas
   das cartas, veios do líquido no placar. A luz do cenário é calculada no PC, por vértice.
 - As opções de qualidade, modo de tela e teclado do PC não aparecem. Os botões de site do título pedem confirmação antes de abrir o navegador.
-- Conquistas são só registradas no save, sem tela. Saves do PC não são lidos.
+- Saves do PC não são lidos.
 - Outra versão do jogo pode não converter ou não funcionar.
 
 Ao relatar um problema, anexe `ux0:data/pukey/log.txt`. **Não anexe arquivos do jogo.**

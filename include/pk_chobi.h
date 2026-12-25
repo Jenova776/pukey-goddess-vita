@@ -332,6 +332,7 @@ typedef struct {
     int            goal_len, shown, use2, line0_len;
     float          reveal_acc, since_revealed, after_t;
     uint8_t        revealed, anim_done, is_show, waiting_next;
+    int            said, said_voice;     /* pk_chobi_say */
     int            voice;
     /* efeitos globais */
     float          fade, fade_from, fade_to, fade_t, fade_dur;   /* preto 0..1 */
@@ -414,6 +415,9 @@ void pk_chobi_abort(PkChobi *c);
 /* opcao Velocidade do texto (0 lenta .. 3 max) */
 void pk_chobi_set_text_speed(int opt);
 void pk_chobi_stop_voice(PkChobi *c);
+/* fala com voz fora de script (portas, pk_notice.h): 1 = comecou, 0 = a fala esta ocupada. Fica ate pk_chobi_say_end */
+int  pk_chobi_say(PkChobi *c, const char *key);
+void pk_chobi_say_end(PkChobi *c);
 /* Avanca dt segundos. 'next' = entrada "proxima fala" (IA_Common_Next). Retorna 1 enquanto o script roda.
  * Refaz o layout das vistas que mudaram (e dos quadrinhos: desenhar c->comic->ws se c->comic != NULL). */
 int  pk_chobi_update(PkChobi *c, float dt, int next);

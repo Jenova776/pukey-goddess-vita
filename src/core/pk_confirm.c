@@ -59,6 +59,7 @@ int pk_confirm_input(PkConfirmDlg *d, float dt, int dir, int confirm, int cancel
         pk_widget_anim_apply(&d->fade_in, d->t < d->fade_in.length ? d->t : d->fade_in.length);
     }
     if (tap) {
+        confirm = 0;   /* toque fora dos botoes nao confirma o que tem foco */
         for (int i = 0; i < 2; i++)
             if (pk_widget_hit(&d->ws, k_names[i], tx, ty)) {
                 set_focus(d, i);

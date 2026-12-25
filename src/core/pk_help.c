@@ -19,7 +19,7 @@
 void pk_help_init(PkHelp *h)
 {
     memset(h, 0, sizeof(*h));
-    h->focus = h->back = -1;
+    h->focus = h->back = h->bottle = h->tap_bottle = -1;
 }
 
 void pk_help_free(PkHelp *h)
@@ -76,19 +76,63 @@ static void collect(PkHelp *h, PkMainGame *m, PkHud *hud, PkChobi *c)
     h->focus = f;
 }
 
-static void set_focus(PkHelp *h, PkChobi *c, int f)
+static void set_sel(PkHelp *h, PkMainGame *m, PkChobi *c, int f, int b)
 {
-    if (f == h->focus) return;
-    if (h->focus < 0 && c->choice) { h->back = c->choice->focus; pk_chobi_choice_set_focus(c, -1); }
-    if (f < 0 && c->choice && h->back >= 0) pk_chobi_choice_set_focus(c, h->back);
-    if (f < 0) h->back = -1;
-    for (int k = 0; k < 2; k++) {
+    if (f == h->focus && b == h->bottle) return;
+    if (m->gs && b != h->bottle) pk_glass_board_focus(m->gs, b);
+    int was = h->focus >= 0 || h->bottle >= 0, on = f >= 0 || b >= 0;
+    h->bottle = b;
+    if (!was && c->choice) { h->back = c->choice->focus; pk_chobi_choice_set_focus(c, -1); }
+    if (!on && c->choice && h->back >= 0) pk_chobi_choice_set_focus(c, h->back);
+    if (!on) h->back = -1;
+    if (f != h->focus) for (int k = 0; k < 2; k++) {
         int i = k ? f : h->focus;
         if (i < 0) continue;
         h->node[i]->hovered = (uint8_t)k;   /* SetProxyHighlighted 0x144e69a60 */
         pk_widget_layout(h->ws[i], PK_W_LAYOUT_W, PK_W_LAYOUT_H);
     }
     h->focus = f;
+}
+
+static void set_focus(PkHelp *h, PkMainGame *m, PkChobi *c, int f) { set_sel(h, m, c, f, -1); }
+
+static float mid_y(const PkWNode *n) { return n->ay + n->ah * 0.5f; }
+
+/* fila da escolha das bebidas (0x144e50610). 1 = a direcao foi usada */
+static int chain_nav(PkHelp *h, PkMainGame *m, PkChobi *c, int dir, int nb)
+{
+    enum { ROW = -2 };
+    int ch[PK_HELP_MAX + 1], n = 0, at = -1, coin = -1, round = -1;
+    for (int i = 0; i < h->n; i++) {   /* de baixo para cima */
+        int k = n++;
+        while (k > 0 && mid_y(h->node[ch[k - 1]]) < mid_y(h->node[i])) { ch[k] = ch[k - 1]; k--; }
+        ch[k] = i;
+        if (h->kind[i] == 3) coin = i;
+        if (h->kind[i] == 2) round = i;
+    }
+    int r = 0;
+    for (int i = 0; i < n; i++) if (h->kind[ch[i]] == 0) r = i + 1;
+    memmove(ch + r + 1, ch + r, sizeof(ch[0]) * (size_t)(n - r));
+    ch[r] = ROW;
+    n++;
+    for (int i = 0; i < n; i++) if (h->bottle >= 0 ? ch[i] == ROW : ch[i] == h->focus) at = i;
+    if (dir == 1 || dir == 2) {
+        if (at < 0 && dir == 2) return 0;
+        int to = dir == 1 ? at + 1 : at - 1;
+        if (to >= n) return 1;
+        if (to < 0) set_sel(h, m, c, -1, -1);
+        else if (ch[to] == ROW) set_sel(h, m, c, -1, m->gs->b_last >= 0 && m->gs->b_last < nb ? m->gs->b_last : nb / 2);
+        else set_sel(h, m, c, ch[to], -1);
+        return 1;
+    }
+    if (at < 0) return 0;   /* esquerda/direita trocam de mao */
+    if (h->bottle >= 0) {
+        int b = h->bottle + (dir == 3 ? -1 : 1), q = dir == 3 ? coin : round;
+        if (b >= 0 && b < nb) set_sel(h, m, c, -1, b);
+        else if (q >= 0) set_sel(h, m, c, q, -1);
+    } else if (h->focus == coin && dir == 4) set_sel(h, m, c, -1, 0);
+    else if (h->focus == round && dir == 3) set_sel(h, m, c, -1, nb - 1);
+    return 1;
 }
 
 static int neighbor(const PkHelp *h, float x, float y, int dir, int skip)
@@ -166,11 +210,13 @@ int pk_help_tick(PkHelp *h, PkMainGame *m, PkHud *hud, PkChobi *c, float dt, int
     }
     if (!m) return 0;
     collect(h, m, hud, c);
-    if (h->focus < 0) h->back = -1;
+    int nb = m->state == PKM_PLAY_DRINK && c->choice && c->choice->ext && m->gs ? pk_glass_board_count(m->gs) : 0;
+    if (h->bottle >= nb) set_sel(h, m, c, h->focus, -1);
+    if (h->focus < 0 && h->bottle < 0) h->back = -1;
     if (pk_chobi_modal_open(c)) return 0;   /* o WB_TutorialDialog trata a propria entrada */
     PkTrickUi *t = m->trick && m->trick->has_ws && !m->trick->has_run && !m->trick->hand_pressed ? m->trick : NULL;
     int idle = (c->choice && (c->choice->ext || (c->sui && c->sui->dlg)) && c->choice->pressed < 0 && !c->choice->closing) || (t && !t->disc);
-    if (!idle || !h->n) { if (h->focus >= 0) set_focus(h, c, -1); return 0; }
+    if (!idle || (!h->n && !nb)) { set_focus(h, m, c, -1); return 0; }
     if (tap)
         for (int i = 0; i < h->n; i++) {
             const PkWNode *n = h->node[i];
@@ -178,19 +224,30 @@ int pk_help_tick(PkHelp *h, PkMainGame *m, PkHud *hud, PkChobi *c, float dt, int
             float gx = fmaxf(0.0f, 45.0f - n->aw * 0.5f), gy = fmaxf(0.0f, 45.0f - n->ah * 0.5f);
             if (tx >= n->ax - gx && tx <= n->ax + n->aw + gx && ty >= n->ay - gy && ty <= n->ay + n->ah + gy) { open_help(h, m, c, i); return 1; }
         }
+    if (nb) {
+        if (tap) {
+            if (h->tap_bottle >= 0 && h->tap_bottle < nb) { set_sel(h, m, c, -1, h->tap_bottle); return 1; }
+            if (h->bottle >= 0) { set_sel(h, m, c, -1, -1); return 0; }
+        }
+        if (dir) return chain_nav(h, m, c, dir, nb);
+        if (h->bottle >= 0) {
+            if (cancel) set_sel(h, m, c, -1, -1);
+            return cancel || ok;
+        }
+    }
     if (h->focus < 0) {
         if (dir != 1) return 0;
         int f = neighbor(h, 960.0f, 1080.0f, 1, -1);
         if (f < 0) return 0;
-        set_focus(h, c, f);
+        set_focus(h, m, c, f);
         return 1;
     }
     const PkWNode *n = h->node[h->focus];
     if (dir) {
         int f = neighbor(h, n->ax + n->aw * 0.5f, n->ay + n->ah * 0.5f, dir, h->focus);
-        if (f >= 0) set_focus(h, c, f);
-        else if (dir == 2) set_focus(h, c, -1);
-    } else if (cancel) set_focus(h, c, -1);
+        if (f >= 0) set_focus(h, m, c, f);
+        else if (dir == 2) set_focus(h, m, c, -1);
+    } else if (cancel) set_focus(h, m, c, -1);
     else if (ok) open_help(h, m, c, h->focus);
     return dir || cancel || ok || tap;
 }

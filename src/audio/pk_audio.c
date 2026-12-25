@@ -303,9 +303,12 @@ int pk_audio_play_from(const char *uasset_path, float volume, int loop, int bus,
         const int r = o ? o->s.rate : 0;   /* a voz pode acabar agora: rate vira 0 */
         if (o) at = o->active ? (r > 0 ? (float)o->s.produced / (float)r : 0.0f) : o->at;
     }
+    /* a contagem rapida do placar enchia o mixer e a fala que comecava junto nao tocava: efeito sonoro nao usa as ultimas vagas */
+    int skip = bus == PK_AUDIO_BUS_SE ? PK_AUDIO_KEEP : 0;
     for (int i = 0; i < PK_AUDIO_VOICES; i++) {
         Voice *v = &g_voices[i];
         if (v->active || v->zombie || v->opening) continue;
+        if (skip-- > 0) continue;
         __sync_synchronize();
         memset(v, 0, sizeof(*v));
         v->s.ubulk_idx = -1;
@@ -366,4 +369,13 @@ unsigned pk_audio_recent_mix_us(void)
 void pk_audio_set_bus_gain(int bus, float gain)
 {
     if (bus >= 0 && bus < PK_AUDIO_BUS_COUNT) g_bus_gain[bus] = gain < 0 ? 0 : gain;
+}
+
+float pk_audio_time(int voice)
+{
+    const Voice *v = find_voice(voice);
+    if (!v || !v->active || v->s.rate <= 0) return -1.0f;
+    /* lido sem trava: no pior caso erra um bloco de SRC_BUF (~11 ms). O grao que acabou de ser mixado ainda vai tocar */
+    float t = (float)((int)v->s.produced - (v->buf_len - v->buf_pos)) / (float)v->s.rate - (float)PK_AUDIO_GRAIN / (float)PK_AUDIO_RATE;
+    return t > 0.0f ? t : 0.0f;
 }

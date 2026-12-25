@@ -10,6 +10,8 @@
 #include "pk_cardburn.h"
 #include "pk_font.h"
 #include "pk_uifonts.h"
+#include "pk_trophy.h"
+#include "pk_trophyui.h"
 #include "pk_iostore.h"
 #include "pk_text.h"
 #include "pk_uprops.h"
@@ -38,6 +40,8 @@
 #define H 1080
 
 static PkUiFonts g_fonts;
+static int g_tap;
+static float g_tapx, g_tapy;
 static PkGlyphCache g_gc;   /* so as medidas */
 static uint8_t *g_img;
 
@@ -88,7 +92,7 @@ static void fill(float x, float y, float w, float h, const uint8_t c[4], float a
         for (int i = (int)floorf(x); i < (int)ceilf(x + w); i++) blend(i, j, c, a);
 }
 
-static void text(const char *font, float x, float y, float size_pt, const char *s, const uint8_t c[4])
+static void text(const char *font, float x, float y, float size_pt, const char *s, const uint8_t c[4], float ls)
 {
     const PkGlyphMetr *m;
     const PkFont *face = NULL;
@@ -103,7 +107,7 @@ static void text(const char *font, float x, float y, float size_pt, const char *
                 for (int i = 0; i < g.w; i++)
                     blend((int)floorf(x + 0.5f) + g.xoff + i, (int)floorf(y + 0.5f) + g.yoff + j, c,
                           g.bitmap[j * g.w + i] / 255.0f);
-            x += g.advance;
+            x += g.advance + ls;
             pk_font_glyph_free(&g);
         }
     }
@@ -306,6 +310,30 @@ int main(int argc, char **argv)
         pk_ui_init(960, 544);
         pk_uiw_init(&ios, &g_fonts.main, &g_fonts.head);
         host = pk_uiw_host();
+    }
+    if (!strcmp(argv[5], "TROPHY")) {   /* PK_GLR=1: lista (argv[7] = desce n) com algumas liberadas, e o aviso; precisa de sce_sys/trophy.bin */
+        int li = 0;
+        for (int i = 0; i < PK_LANG_COUNT; i++) if (!strcmp(pk_settings_culture(i), lang)) li = i;
+        if (pk_trophyui_init("sce_sys/trophy.bin") != 0) return 1;
+        pk_trophyui_set_lang(li);
+        pk_trophy_open("build/t/trophies_test.dat");
+        static const uint8_t k_on[] = { 1, 2, 4, 5, 9, 20, 30, 31 };
+        for (unsigned i = 0; i < sizeof(k_on); i++) pk_trophy_unlock(k_on[i]);
+        if (!getenv("PK_NOTE")) {
+            pk_trophyui_open();
+            PkTrophyIn in = { 0 };
+            pk_trophyui_input(&in, 0.016f);
+            in.down = 1;
+            for (int n = argc >= 8 ? atoi(argv[7]) : 0; n > 0; n--) pk_trophyui_input(&in, 0.016f);
+        } else while (pk_trophy_notice_pop() != 4) {}
+        for (int i = 0; i < 40; i++) {
+            memset(glsoft_fb, 60, 960 * 544 * 3);
+            pk_trophyui_draw(&g_fonts.main, &g_fonts.head, getenv("PK_NOTE") ? 0.02f : 0.0f);
+        }
+        pk_trophyui_hint(&g_fonts.main, 944.0f, 532.0f);
+        FILE *f = fopen(argv[6], "wb");
+        if (f) { fprintf(f, "P6\n960 544\n255\n"); fwrite(glsoft_fb, 3, 960 * 544, f); fclose(f); }
+        return 0;
     }
     static PkDifficultyDlg dlg;
     static PkProgress prog;
@@ -510,6 +538,7 @@ int main(int argc, char **argv)
                     for (; pc && *pc; pc = strchr(pc, ',') ? strchr(pc, ',') + 1 : NULL) pk_maingame_add_card(&mg, atoi(pc));
                 }
                 if (mg.player_alcohol >= mg.player_alcohol_max) { mg.tr.alc_max_add = 60; mg.player_alcohol_max = mg.player_alcohol + 45; }
+                if (getenv("PK_ALCMAX")) { mg.tr.alc_max_add = 60; mg.player_alcohol_max = atoi(getenv("PK_ALCMAX")); mg.base_alcohol_max = mg.player_alcohol_max - 60; }
             }
             if (getenv("PK_STOP2") && mg.tr.fam[1] >= 0 && mg.state == PKM_PLAY_DRINK && mg.step >= 3) break;   /* HUD com regra dupla */
             if (getenv("PK_BURN") && mg.trick && mg.trick->has_ws) {   /* descarta sozinho e fotografa a queima em PK_BURN s */
@@ -550,18 +579,25 @@ int main(int argc, char **argv)
                     if (f - gw == 90) { pk_glass_input(&gs, 0, 1); gw = -1; }
                 } else gw = -1;
             }
-            {   /* PK_HELP: teclas u d l r x o para os botoes "?", uma por 0,5 s com uma escolha ou as cartas na tela; para no fim delas */
+            {   /* PK_HELP (toques: b = 1a garrafa, c = mao esquerda, t = lugar vazio): teclas u d l r x o para os botoes "?", uma por 0,5 s com uma escolha ou as cartas na tela; para no fim delas */
                 static const char *hk;
                 static int hf;
                 if (!hk) { hk = getenv("PK_HELP") ? getenv("PK_HELP") : ""; pk_help_init(&g_help); }
                 int up = (ch.choice && ch.choice->ext && ch.choice->pressed < 0) || (mg.trick && mg.trick->has_ws) || pk_chobi_modal_open(&ch);
                 char q = *hk && up && ++hf > 60 && hf % 30 == 0 ? *hk++ : 0;
-                if (*hk) cdir = ok = 0;
-                pk_help_tick(&g_help, &mg, &hud, &ch, 1.0f / 60.0f, q == 'u' ? 1 : q == 'd' ? 2 : q == 'l' ? 3 : q == 'r' ? 4 : 0, q == 'x', q == 'o', 0, 0, 0);
+                if (*hk || q) cdir = ok = 0;
+                int tp = q == 'b' || q == 'c' || q == 't';   /* como no main.c: o toque tambem chega como confirmar */
+                g_help.tap_bottle = q == 'b' ? 0 : -1;
+                g_tapx = q == 'c' ? 150.0f : 960.0f; g_tapy = q == 'c' ? 900.0f : 250.0f;
+                g_tap = tp;
+                int used = pk_help_tick(&g_help, &mg, &hud, &ch, 1.0f / 60.0f, q == 'u' ? 1 : q == 'd' ? 2 : q == 'l' ? 3 : q == 'r' ? 4 : 0, q == 'x', q == 'o', tp, g_tapx, g_tapy);
+                if (tp) printf("[TOQUE] %c%s, mao com foco %d\n", q, used ? " usado pela garrafa" : "", ch.choice ? ch.choice->focus : -9);
+                if (used) g_tap = 0; else if (tp) ok = 1;
                 if (getenv("PK_HELP") && !getenv("PK_HELPGO") && !*hk && ++hf > 100000 + 40) break;
                 if (getenv("PK_HELP") && !*hk && hf < 100000) hf = 100000;
             }
-            pk_chobi_input(&ch, cdir, ok, 0, 0.0f, 0.0f);
+            pk_chobi_input(&ch, cdir, ok, g_tap, g_tapx, g_tapy);
+            g_tap = 0;
             if (getenv("PK_HANDCHK") && f == (int)(atof(argv[7]) * 60.0) - 90) pk_maingame_hand_check(&mg, 1);   /* "Ver mao" 1,5 s antes do fim */
             pk_chobi_update(&ch, 1.0f / 60.0f, f % 180 == 179);
             pk_maingame_update(&mg, 1.0f / 60.0f);
@@ -698,8 +734,8 @@ int main(int argc, char **argv)
         } else {
             printf("text  %6.1f %6.1f %6.1f x %6.1f  %.1fpt rgba %02x%02x%02x%02x \"%s\"\n", d->x, d->y, d->w, d->h,
                    d->size_pt, d->rgba[0], d->rgba[1], d->rgba[2], d->rgba[3], d->text);
-            if (d->shadow_rgba[3]) text(d->font, d->x + d->shadow[0], d->y + d->baseline + d->shadow[1], d->size_pt, d->text, d->shadow_rgba);
-            text(d->font, d->x, d->y + d->baseline, d->size_pt, d->text, d->rgba);
+            if (d->shadow_rgba[3]) text(d->font, d->x + d->shadow[0], d->y + d->baseline + d->shadow[1], d->size_pt, d->text, d->shadow_rgba, d->ls);
+            text(d->font, d->x, d->y + d->baseline, d->size_pt, d->text, d->rgba, d->ls);
         }
     }
     FILE *f = fopen(argv[6], "wb");

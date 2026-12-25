@@ -241,6 +241,13 @@ static int translate(const PkText *from, const PkText *to, const char *s, size_t
     return 0;
 }
 
+void pk_text_fmt1(char *out, size_t cap, const char *model, int n)
+{
+    const char *p = strstr(model, "{0}");
+    if (p) snprintf(out, cap, "%.*s%d%s", (int)(p - model), model, n, p + 3);
+    else snprintf(out, cap, "%s %d", model, n);
+}
+
 int pk_text_translate(const PkText *from, const PkText *to, const char *s, char *out, size_t cap)
 {
     return s && s[0] && translate(from, to, s, strlen(s), out, cap, 0);

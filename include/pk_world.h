@@ -90,6 +90,8 @@ void     pk_world_set_quads(PkWorld *w, const PkWorldQuad *q, int n);
 /* carrega uma textura no cache antes do 1o uso (evita travada no meio da animacao). 0 ok */
 /* parte util do video da Fam (pk_famrect): so ela conta no redesenho parcial */
 void     pk_world_set_video_rect(PkWorld *w, const float uv[4]);
+/* cantos no mundo (u0v0, u1v0, u0v1, u1v1) de um retangulo do video da Fam; 0 = o plano nao esta na cena */
+int      pk_world_video_quad(const PkWorld *w, const float uv[4], float out[4][3]);
 int      pk_world_preload(PkWorld *w, const char *tex);
 /* solta os quadros de Flipbook da Fam e a folha do aceno sem uso ha mais de 'idle' quadros (voltam sozinhos quando pedidos) */
 int      pk_world_trim(PkWorld *w, uint32_t idle);

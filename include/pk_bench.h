@@ -32,6 +32,7 @@ typedef struct {
 } PkBench;
 
 extern PkBench g_bench;
+extern const char *g_bench_report;       /* NULL ou o arquivo que tambem recebe os resultados */
 
 void pk_bench_start(void);
 void pk_bench_mark(int stage);           /* fim de uma etapa (so com stages) */

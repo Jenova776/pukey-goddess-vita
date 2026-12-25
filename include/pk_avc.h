@@ -24,5 +24,8 @@ void pk_avc_play(const char *path, int loop);
  * terminou (sem loop), < 0 erro neste clipe. *fresh = 1 se o quadro ja e do clipe pedido. */
 float pk_avc_length(void);                                    /* duracao do clipe pedido (s); 0 = ainda nao lido */
 int  pk_avc_frame(const void **buf, int *fresh);
+/* 1 = prende o quadro que esta na tela (o decodificador nao o reusa) e devolve a memoria dele; 0 = solta */
+const void *pk_avc_keep(int on);
+int  pk_avc_index(void);   /* quadro do clipe pedido que esta na tela; -1 = nenhum ainda */
 
 #endif /* PK_AVC_INC */

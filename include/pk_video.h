@@ -11,6 +11,7 @@ typedef struct {
     unsigned int tex;     /* textura GL do frame atual (0 = ainda sem frame) */
     int          w, h;    /* tamanho do frame decodificado */
     float        u1, v1;  /* coordenada de textura da area util */
+    int          frame;   /* numero do quadro no clipe; -1 = desconhecido (AvPlayer) */
     int          stale;   /* 1 = ainda e o ultimo quadro do clipe anterior (o novo nao entregou o 1o) */
 } PkVideoFrame;
 
@@ -19,6 +20,9 @@ int  pk_video_open(const char *path, int loop);   /* caminho completo (ux0:...) 
 /* Busca frame novo. Retorna 1 tocando, 0 terminou/fechado. */
 int  pk_video_update(PkVideoFrame *out);
 void pk_video_close(void);
+/* Guarda o quadro que esta na tela numa textura a parte (a Fam atras do video da carta: no original sao dois players).
+ * 0 = guardado em *f; -1 = nao deu (so o decodificador proprio sabe). f NULL = solta. */
+int  pk_video_keep(PkVideoFrame *f);
 float pk_video_length(void);                       /* segundos; 0 = desconhecida (so o decodificador proprio sabe) */
 /* so o AvPlayer precisa: no decodificador proprio basta nao chamar pk_video_update */
 void pk_video_pause(int on);

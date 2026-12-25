@@ -218,12 +218,26 @@ void pk_ui_set_affine(const float m[6])
 }
 
 static int   g_has_persp;
+static float g_lens;
 static float g_persp[9];
 
 void pk_ui_set_persp(const float h[9])
 {
     g_has_persp = h != NULL;
     if (h) memcpy(g_persp, h, sizeof(g_persp));
+}
+
+void pk_ui_set_lens(float k) { g_lens = k; }
+
+/* a lente do pos-processo le a cena em q = p (1 + k |p|2) (uv a partir do centro): um ponto que estava em q aparece no p que resolve a conta */
+static void lens_point(float *x, float *y, float w)
+{
+    float qx = *x / (w * 960.0f) - 0.5f, qy = *y / (w * 544.0f) - 0.5f;
+    float q = sqrtf(qx * qx + qy * qy), p = q;
+    if (q < 1e-4f) return;
+    for (int i = 0; i < 4; i++) p -= (p + g_lens * p * p * p - q) / (1.0f + 3.0f * g_lens * p * p);
+    *x = (qx * p / q + 0.5f) * w * 960.0f;
+    *y = (qy * p / q + 0.5f) * w * 544.0f;
 }
 
 static void push_quad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint32_t rgba)
@@ -247,6 +261,7 @@ static void push_quad(float x0, float y0, float x1, float y1, float u0, float v0
             v[0] = g_persp[0] * x + g_persp[3] * y + g_persp[6];
             v[1] = g_persp[1] * x + g_persp[4] * y + g_persp[7];
             v[8] = g_persp[2] * x + g_persp[5] * y + g_persp[8];
+            if (g_lens > 0.0f && v[8] > 1.0f) lens_point(&v[0], &v[1], v[8]);
         }
     }
 }
@@ -315,6 +330,9 @@ void pk_ui_image_burn(unsigned int tex, float x, float y, float w, float h, cons
     }
 }
 
+static float g_ls;
+void pk_ui_set_letter(float px) { g_ls = px; }
+
 static float run_text(const PkUiFamily *fam, float px, float x, float y, uint32_t rgba, const char *s, int draw, int native)
 {
     float x0 = x, pt = px * 72.0f / 96.0f, fsc = 0.0f;
@@ -356,7 +374,7 @@ static float run_text(const PkUiFamily *fam, float px, float x, float y, uint32_
             const float inv = 1.0f / ATLAS;
             push_quad(gx, gy, gx + g->w * k, gy + g->h * k, g->x * inv, g->y * inv, (g->x + g->w) * inv, (g->y + g->h) * inv, rgba);
         }
-        x += m->adv * fsc;
+        x += m->adv * fsc + (draw ? g_ls : 0.0f);
         prev = m->gi;
     }
     return x - x0;

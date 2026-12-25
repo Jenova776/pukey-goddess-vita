@@ -1614,6 +1614,26 @@ static int dirty_rects(PkWorld *w, const unsigned char *vis, const float vp[16],
     return n;
 }
 
+int pk_world_video_quad(const PkWorld *w, const float uv[4], float out[4][3])
+{
+    for (int i = 0; w && i < w->ninst; i++) {
+        const Inst *in = &w->inst[i];
+        const MeshEntry *e = &w->meshes[in->mesh];
+        if (in->hidden || in->lvl_off || !e->flat) continue;
+        for (int s = 0; s < e->nsec; s++) {
+            int mi = sec_mat(w, in, e, s);
+            if (mi < 0 || !w->mats[mi].video) continue;
+            for (int k = 0; k < 4; k++) {
+                float u = uv[k & 1 ? 2 : 0], v = uv[k & 2 ? 3 : 1], q[3];
+                for (int j = 0; j < 3; j++) q[j] = e->uvp[0][j] + u * e->uvp[1][j] + v * e->uvp[2][j];
+                to_world(in->m, q, out[k]);
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* a cena refeita so nos retangulos tem de sair igual a refeita inteira; old = linhas do quadro anterior (o que teria ficado) */
 static void dirty_check(PkWorld *w, unsigned char *old, int rows, const unsigned char *vis, const float vp[16], const float pr[16], const float cam[16],
                         const float *light)

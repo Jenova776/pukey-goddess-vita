@@ -8,7 +8,8 @@
 
 #define PK_AUDIO_RATE   48000
 #define PK_AUDIO_GRAIN  1024
-#define PK_AUDIO_VOICES 16
+#define PK_AUDIO_VOICES 19   /* 16 para tudo + PK_AUDIO_KEEP so para falas e trilhas */
+#define PK_AUDIO_KEEP 3
 
 int  pk_audio_init(PkIoStore *ios);
 void pk_audio_shutdown(void);
@@ -29,6 +30,8 @@ void pk_audio_set_volume(int voice, float volume);
 /* 1 = congela as vozes que estao tocando, menos a trilha (as abertas depois tocam); 0 = seguem de onde pararam */
 void pk_audio_pause(int on);
 int  pk_audio_is_playing(int voice);
+/* segundos ja tocados; -1 = nao esta tocando (ou ainda abrindo) */
+float pk_audio_time(int voice);
 
 /* Diagnostico: maior tempo (us) gasto para mixar um grao (limite ~21333 us). */
 unsigned pk_audio_worst_mix_us(void);

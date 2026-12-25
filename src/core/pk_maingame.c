@@ -49,6 +49,7 @@
 #include "pk_run.h"
 #include "pk_post.h"
 #include "pk_mg_int.h"
+#include "pk_trophy.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -1019,6 +1020,7 @@ void pk_maingame_search_start(PkMainGame *m, int won)
         save_now(m);   /* StartFromWin (45): AsyncSaveData */
         return;
     }
+    pk_trophy_unlock(33);   /* TOILET_SEARCH 0x144e200f0 */
     if (m->lp > 0) m->lp--;
     m->fam_alcohol = m->fam_alcohol_carry = m->fam_alcohol / 10;
     MG_LOG("[MAIN] StartFromLose: LP %d/%d, alcool da Fam %d", m->lp, m->lp_max, m->fam_alcohol);
@@ -1204,6 +1206,7 @@ static void add_coin(PkMainGame *m, int d)
     int old = m->coins;
     m->coins = (int)v;
     MG_LOG("[MAIN] moedas %+d -> %d", d, m->coins);
+    pk_trophy_coins(old, m->coins);
     if (m->hud && old != m->coins) pk_hud_coin_changed(m->hud, old, m->coins);   /* OnCoinChanged -> WB_Coin */
 }
 
@@ -2209,7 +2212,8 @@ static int trick_open_run(PkMainGame *m, const PkSkillItem *it)
         u->run_img->brush.res_kind = PKW_RES_OTHER;
         u->run_img->vis = VIS_HTI;
     }
-    if (u->run_dlg) u->run_dlg->vis = me->script[0] ? VIS_SELF_HTI : VIS_COLLAPSED;
+    if (u->run_dlg) u->run_dlg->vis = VIS_COLLAPSED;   /* aparece com a fala: trick_tick_run */
+    u->run_script = me->script[0] != 0;
     if (m->chobi) pk_chobi_add_view(m->chobi, &u->run_ws);
     static const char *const k_ran[3] = { "Fade", "Start", "Finish" };
     for (int i = 0; i < 3; i++) {
@@ -2267,6 +2271,15 @@ static void trick_tick_run(PkMainGame *m, float dt)
         }
         pk_widget_anim_apply(&u->run_an[i], u->run_t[i]);
         dirty = 1;
+    }
+    if (u->run_dlg) {   /* NativeTick 0x144e7e5f0: a faixa escura (DialogueShadow) so existe com uma fala do script da carta na tela */
+        const PkChobi *c = m->chobi;
+        int vis = u->run_script && !u->run_closing && c && c->running && c->is_show && c->goal[0] ? VIS_HTI : VIS_COLLAPSED;
+        if (u->run_dlg->vis != vis) {
+            u->run_dlg->vis = vis;
+            dirty = 1;
+            MG_LOG("[MAIN] video da carta: faixa da fala %s em %.2f s", vis == VIS_HTI ? "aparece" : "some", (double)u->run_elapsed);
+        }
     }
     if (dirty) pk_widget_layout(&u->run_ws, PK_W_LAYOUT_W, PK_W_LAYOUT_H);
 }
@@ -2603,7 +2616,10 @@ static void trick_movie(PkMainGame *m)
     m->tf.first = 0;
     m->tf.video_s = 0.0f;
     if (trick_open_run(m, it) == 0) {
-        if (m->trick && m->trick->has_frame && m->trick->frame_ws.root) m->trick->frame_ws.root->vis = VIS_COLLAPSED;
+        if (m->trick && m->trick->has_frame && m->trick->frame_ws.root) {   /* CollapseWidgetWhenBlack (826): o video tem a propria moldura */
+            m->trick->frame_ws.root->vis = VIS_COLLAPSED;
+            pk_widget_layout(&m->trick->frame_ws, PK_W_LAYOUT_W, PK_W_LAYOUT_H);   /* sem isto a lista de desenho antiga continuava na tela */
+        }
         m->step = 4;
     } else {   /* ex. carta 9: sem video/script */
         m->step = 5;
@@ -2707,6 +2723,7 @@ static void st_select_trick(PkMainGame *m, float dt)
             if (m->hud) pk_hud_coin_start(m->hud);
         }
         /* NotifyTrickUsed (0x144df2bb0) */
+        pk_trophy_trick(it->id);
         if (m->first_trick_id == -1) m->first_trick_id = it->id;
         if (it->id > 0 && it->id < 32) m->turn_tricks |= 1u << it->id;
         snprintf(m->pending_reaction, sizeof(m->pending_reaction), "%s", it->active.reaction);
@@ -2836,22 +2853,28 @@ static void board_watch(PkMainGame *m, int on)
     if (!on) board_side(m, 0);
 }
 
+/* garrafas (Start Watch Drink Focus 3460/3602..3800, chamado pelo GA PlayDrinkToBoard 1245/2795): o mesmo com a bebida da garrafa; aqui 100 + i */
+#define WATCH_BOTTLE 100
+
 static void board_watch_tick(PkMainGame *m)
 {
-    if (!m->board_watch || !m->gs) return;
+    int deck = m->state == PKM_PLAY_DRINK;
+    if ((!m->board_watch && !deck) || !m->gs) return;
     int f = -1;
-    for (int i = 0; i < m->gs->n; i++) if (m->gs->g[i].focused && m->gs->g[i].opened) f = i;
+    if (deck) { f = pk_glass_board_focused(m->gs); if (f >= 0) f += WATCH_BOTTLE; }
+    else for (int i = 0; i < m->gs->n; i++) if (m->gs->g[i].focused && m->gs->g[i].opened) f = i;
     if (f == m->watch_glass) return;
     m->watch_glass = f;
     PkBoardUi *u = m->board_ui;
     const PkDrinkInfo *d = NULL;
-    for (int i = 0; f >= 0 && i < m->gs->ndrinks; i++) if (m->gs->drinks[i].id == m->gs->g[f].drink_id) d = &m->gs->drinks[i];
+    if (f >= WATCH_BOTTLE) d = &m->gs->drinks[m->gs->b[f - WATCH_BOTTLE].drink];
+    else for (int i = 0; f >= 0 && i < m->gs->ndrinks; i++) if (m->gs->drinks[i].id == m->gs->g[f].drink_id) d = &m->gs->drinks[i];
     if (d && u && u->back_ok) {   /* Change DrinkData (971..1170) */
         PkWNode *nm = pk_widget_find(&u->back, "TextBlock_Name"), *im = pk_widget_find(&u->back, "Image_67");
         if (nm) pk_widget_set_text(&u->back, nm, loc(m, d->name_key));
         if (im) pk_widget_set_brush_texture(&u->back, im, d->icon, 0.0f, 0.0f);
         pk_widget_layout(&u->back, 664.0f, 604.0f);
-        MG_LOG("[MAIN] placar: verso com a bebida %d (\"%s\")", d->id, loc(m, d->name_key));
+        MG_LOG("[MAIN] placar: verso com a %s %d (\"%s\")", deck ? "garrafa" : "bebida", d->id, loc(m, d->name_key));
         board_side(m, 1);
     } else board_side(m, 0);
 }
@@ -3242,6 +3265,8 @@ static void st_selected_both(PkMainGame *m, float dt)
         break;
     case 1:   /* SelectedGlassBoth: WaitDelay 0,2 -> Activate Cheer */
         if (m->t < 0.2f) break;
+        for (int k = 0; k < m->gs->n; k++)   /* 0x144dc5d10: qualquer copo do balcao, antes de tirar os escolhidos */
+            if (m->gs->g[k].alive && pk_glass_value(&m->gs->g[k]) >= 99) pk_trophy_unlock(28);
         for (int k = 0; k < 3; k++) {
             int id = 0, alc = 0;
             if (pk_glass_take_selected(m->gs, 1, &id, &alc) && m->ch_pl_n < 3) {
@@ -3382,6 +3407,7 @@ static void st_selected_both(PkMainGame *m, float dt)
         {
             int psum = 0;
             if (m->ch_pl_n) psum = pkt_drink_player(m, m->ch_pl_alc, m->ch_pl_n, 1);
+            for (int k = 0; k < m->ch_pl_n; k++) pk_trophy_drink(m->ch_pl_drinks[k]);   /* 0x144df30b0 */
             m->run_alcohol_consumed += psum > 0 ? psum : 0;   /* 0x144da9700: so soma o que entra */
             if (m->ch_pl_n && m->ch_fam_n) pkt_after_both_drank(m, m->ch_pl_sum, m->ch_fam_sum);
             MG_LOG("[MAIN] Jogador bebeu %d -> alcool %d/%d%s", psum, m->player_alcohol, m->player_alcohol_max,
@@ -3828,6 +3854,7 @@ static void st_suggest_rules(PkMainGame *m, float dt)
             if (cost > 0 && m->coins >= cost) {
                 int old = m->coins;
                 m->coins -= cost;
+                pk_trophy_coins(old, m->coins);
                 if (m->hud) pk_hud_coin_changed(m->hud, old, m->coins);
             }
             m->tr.changes++;
@@ -3900,21 +3927,19 @@ static void board_ui_sync(PkMainGame *m, float dt)
             PkWNode *nm = pk_widget_find_in(sf, "TextBlock_Name");
             u->fam_cur = pk_widget_find_in(sf, "TextBlock_Score");
             u->fam_max = pk_widget_find_in(sf, "TextBlock_MAX");
-            if (nm) pk_widget_set_text(&u->ws, nm, "FAM");
-            if (u->fam_cur) {
-                u->fam_cur->color[0] = 1.0f; u->fam_cur->color[1] = 0.45f;
-                u->fam_cur->color[2] = 0.65f; u->fam_cur->color[3] = 1.0f;
-            }
+            /* TextBlock_Name.SetText(Name) (Board_Score, bytecode 83); Name da instancia Score_Fam = SYS_05BTN_BOARD_000
+             * ("FEMME"; o "FAM" do asset e so rascunho) e Score Text Color = branco nas duas colunas */
+            const char *t = m->text ? pk_text_get(m->text, "SYS_05BTN_BOARD_000") : NULL;
+            if (nm) pk_widget_set_text(&u->ws, nm, t ? t : "FEMME");
+            if (u->fam_cur) for (int i = 0; i < 4; i++) u->fam_cur->color[i] = 1.0f;
         }
         if (sp) {
             PkWNode *nm = pk_widget_find_in(sp, "TextBlock_Name");
             u->pl_cur = pk_widget_find_in(sp, "TextBlock_Score");
             u->pl_max = pk_widget_find_in(sp, "TextBlock_MAX");
-            if (nm) pk_widget_set_text(&u->ws, nm, "YOU");
-            if (u->pl_cur) {
-                u->pl_cur->color[0] = 0.45f; u->pl_cur->color[1] = 0.95f;
-                u->pl_cur->color[2] = 0.95f; u->pl_cur->color[3] = 1.0f;
-            }
+            const char *t = m->text ? pk_text_get(m->text, "SYS_05BTN_BOARD_010") : NULL;   /* Name da instancia Score_Player */
+            if (nm) pk_widget_set_text(&u->ws, nm, t ? t : "YOU");
+            if (u->pl_cur) for (int i = 0; i < 4; i++) u->pl_cur->color[i] = 1.0f;
         }
         u->last_fm = u->last_pm = -999;
         u->ok_an[0] = sf && pk_widget_anim_load_in(&u->ws, BOARD_SCORE_PKG, sf, "Change", &u->an[0]) == 0;
@@ -3975,6 +4000,7 @@ static void board_ui_sync(PkMainGame *m, float dt)
 static void ensure_game_level(PkMainGame *m)
 {
     int lv = m->game_level < 1 ? 1 : (m->game_level > 5 ? 5 : m->game_level);
+    pk_trophy_level(lv);
     if (m->loaded_game_level == lv) return;
     char path[128];
     snprintf(path, sizeof(path), "/Game/Bacchus/Gameplay/MainGame/Level/DA_GameLevel_%02d", lv);
@@ -3991,6 +4017,7 @@ static void st_bust_bartender(PkMainGame *m, float dt)
     case 0: {
         int first_win = !m->fam_won_once;
         m->fam_won_once = 1;
+        pk_trophy_unlock(2);   /* FAM_WIN */
         m->cleared_round++;   /* AdvanceClearedRoundIndex; o nivel so avanca no inicio da rodada (0x144e35b20) */
         m->level_wins++;
         /* o XP (AddBattleXP) so entra na tela de crescimento (pk_growth) */
@@ -4270,6 +4297,7 @@ void pk_maingame_ctx_set(PkMainGame *m, int ctx, const char *prop, double v)
         save_now(m);
     } else if (ctx == 3 && !strcmp(prop, "RecordOneNight")) {   /* 0x144e0f100 */
         m->one_night++;
+        pk_trophy_unlock(27);   /* ONE_NIGHT */
         if (m->one_night_max > 0 && m->one_night >= m->one_night_max) m->one_night = 0;
         m->fam_in_room = 0;
         m->morning_talk = 1;
@@ -4340,6 +4368,7 @@ void pk_maingame_ctx_set(PkMainGame *m, int ctx, const char *prop, double v)
         if (id > 0 && id < 32) {
             m->endings_mask |= (1u << (unsigned)id);
             m->endings_run |= (1u << (unsigned)id);
+            pk_trophy_ending(id);
             if (m->host.on_save) m->host.on_save(m->host.user);
             MG_LOG("[MAIN] Ending %d registrado (mask=0x%x)", id, (unsigned)m->endings_mask);
         }

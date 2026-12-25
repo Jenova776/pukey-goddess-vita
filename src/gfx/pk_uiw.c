@@ -316,7 +316,8 @@ static void blur_flush(void)
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, 960, 544);
     pk_ui_begin();
-    pk_ui_image(g_bl_tex, 0, 0, 960, 544, 0, 1, 1, 0, 0xFFFFFFFFu);
+    /* opaca: o alfa que vem do pos-processo sao marcas (foco, emissivo, Fam e copos), nao transparencia; misturado, a Fam e os copos ficavam pretos */
+    pk_ui_image_opaque(g_bl_tex, 0, 0, 960, 544, 0, 1, 1, 0);
     pk_ui_end();
 }
 
@@ -383,9 +384,18 @@ static void uiw_draw_impl(const PkWidgetSys *ws, unsigned int video_tex, float v
             float px = pk_ui_points_to_px(d->size_pt * extra_sc);
             float bx = dx, by = oyp + (d->y + d->baseline) * sc;
             int native = d->native && extra_sc == 1.0f;
+            pk_ui_set_letter(d->ls * sc);
+            if (d->glow > 0.0f && d->glow_rgba[3]) {
+                /* 8 copias a meia largura com alfa 0,35: perto da letra somam ~0,8 e somem para fora */
+                static const float k_dir[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 0.7f, 0.7f }, { -0.7f, 0.7f }, { 0.7f, -0.7f }, { -0.7f, -0.7f } };
+                uint8_t gc[4] = { d->glow_rgba[0], d->glow_rgba[1], d->glow_rgba[2], (uint8_t)(d->glow_rgba[3] * 0.35f) };
+                for (int k = 0; k < 8; k++)
+                    pk_ui_text_ex(fam, px, bx + k_dir[k][0] * d->glow * 0.5f * sc, by + k_dir[k][1] * d->glow * 0.5f * sc, pack(gc), d->text, native);
+            }
             if (d->shadow_rgba[3])
                 pk_ui_text_ex(fam, px, bx + d->shadow[0] * sc, by + d->shadow[1] * sc, pack(d->shadow_rgba), d->text, native);
             pk_ui_text_ex(fam, px, bx, by, col, d->text, native);
+            pk_ui_set_letter(0.0f);
             continue;
         }
         if (d->px && !d->burn_on) {

@@ -85,6 +85,8 @@ typedef struct {
     int   drink;                /* indice no catalogo */
     float rel[3];               /* Point relativo ao Board */
     float wob_t, wob_rate;
+    int   focus, pop_on;        /* IsFocused; Timeline_Popup tocando */
+    float pop_t;
 } PkBottle;
 
 /* eventos para o host (sons) */
@@ -124,6 +126,9 @@ typedef struct {
     PkBottle    b[3];
     PkCurve     b_pitch, b_loc;         /* Timeline do BP_Drink (balanco dos numeros) */
     float       b_wob_len;
+    PkCurve     b_pop;                  /* Timeline_Popup (z do Plane) */
+    float       b_pop_len;
+    int         b_last;                 /* ultima garrafa vista (BCS_HandChoiceWidget +0x638) ou -1 */
     /* LS_GlassShuffle (Art/LevelSequence): papeis 0 Left, 1 Center, 2 Right presos ao Root (handler) */
     int         sh_ok, sh_active, sh_done, sh_ev;
     float       sh_t, sh_len, sh_bright;
@@ -187,6 +192,10 @@ int   pk_glass_board_init(PkGlassSys *gs, const float root[3]);
 void  pk_glass_board_show(PkGlassSys *gs, const int *drink_ids, int n);
 void  pk_glass_board_hide(PkGlassSys *gs);
 float pk_glass_board_offset(const PkGlassSys *gs);
+/* garrafas na mesa prontas para o foco (0 = nenhuma); garrafa com foco ou -1; muda o foco (-1 = nenhuma) */
+int   pk_glass_board_count(const PkGlassSys *gs);
+int   pk_glass_board_focused(const PkGlassSys *gs);
+void  pk_glass_board_focus(PkGlassSys *gs, int i);
 
 /* GA_MainGameState_ShuffleDrinksOnBoard: toca o LS_GlassShuffle (0 = tocando; <0 = sem LS, segue na hora);
  * sh_done = fim (OnFinished). pk_glass_permute = BCS_GlassPlacementHandler::Shuffle (0x144dc6c00): copo i recebe

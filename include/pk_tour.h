@@ -1,21 +1,27 @@
 #ifndef PK_TOUR_H
 #define PK_TOUR_H
 
-/* Passeio de medicao (so diagnostico): arquivo ux0:data/pukey/passeio -> o jogo passa sozinho pelo prologo, pelas partidas dos
- * niveis 1 a 5 e pela exploracao (vitoria e derrota), com a taxa em 60, e grava ux0:data/pukey/relatorio_fps.txt; no fim roda
- * tambem a medicao do pk_bench e fecha. O arquivo e apagado no inicio e nenhum save e gravado. Conteudo opcional do arquivo =
- * duracao de cada trecho em % (vazio = 100). Sem GL. */
+/* Teste automatico (so diagnostico): arquivo ux0:data/pukey/passeio -> o jogo passa sozinho por todos os trechos de k_seg em 720x408, repete tudo
+ * em 960x544 (a resolucao so muda na memoria), roda a medicao do pk_bench (tambem nas duas) e fecha. Mede FPS e confere os recursos
+ * (pk_proof.h). Grava ux0:data/pukey/relatorio_fps.txt a cada trecho, com as tabelas no fim. O arquivo e apagado no inicio; save, configuracoes
+ * e conquistas nao sao gravados. Conteudo opcional: duracao de cada trecho em % (vazio = 100) e " so=A-B" = so os trechos A a B. Sem GL. */
 #include <stdint.h>
 
 typedef enum { PK_TOUR_NEWGAME = 0, PK_TOUR_MATCH, PK_TOUR_SCRIPT } PkTourKind;
 
-typedef struct { const char *name; PkTourKind kind; int level; const char *script; float secs; } PkTourSeg;
+/* o que o piloto faz no trecho alem de jogar */
+enum { PK_TF_MENU = 1, PK_TF_CARDS = 2, PK_TF_DOOR = 4, PK_TF_KEY = 8, PK_TF_ROOM = 16, PK_TF_SEARCH = 32 /* comeca numa busca salva */ };
+typedef struct { const char *name; PkTourKind kind; int level; const char *script; float secs; int flags; } PkTourSeg;
+#define PK_TOUR_PASSES 2
+#define PK_TOUR_MAX 32
 
 /* fases dentro de um trecho */
 enum { PKT_COMIC = 0, PKT_BOTTLES, PKT_CARDS, PKT_GLASS, PKT_CHEER, PKT_DRAW, PKT_END, PKT_WALK, PKT_SCENE, PKT_PHASES };
 
 typedef struct {
     int      on, seg, gen;      /* gen: muda a cada trecho */
+    int      pass, first, last; /* pass 0 = 720x408, 1 = 960x544 */
+    float    fps[PK_TOUR_PASSES][PK_TOUR_MAX];   /* 0 = nao medido */
     int      entered;           /* o mundo do trecho ja abriu */
     float    t;                 /* tempo dentro do mundo */
     int      percent;
@@ -26,14 +32,18 @@ typedef struct {
     uint32_t hitches;           /* quadros > 100 ms */
     uint64_t prev;
     char     path[128];
+    char     note[96];          /* linha extra do trecho (memoria) */
 } PkTour;
 
 int  pk_tour_count(void);
 const PkTourSeg *pk_tour_seg(const PkTour *t);              /* NULL = acabou */
-void pk_tour_begin(PkTour *t, const char *report, int percent, const char *info);
+void pk_tour_begin(PkTour *t, const char *report, const char *opt);
+const char *pk_tour_res(int pass);                          /* "720x408" ou "960x544" */
+void pk_tour_out(PkTour *t, const char *s);                 /* uma linha no relatorio e no log */
 void pk_tour_enter(PkTour *t);                              /* o mundo do trecho abriu */
 /* fim de um quadro (relogio em us). 1 = acabou o tempo do trecho */
 int  pk_tour_frame(PkTour *t, uint64_t now, int phase);
-void pk_tour_next(PkTour *t, const char *why);              /* grava o resultado do trecho e passa ao seguinte */
+void pk_tour_next(PkTour *t, const char *why);              /* grava o resultado do trecho e passa ao seguinte (ou a outra resolucao) */
+void pk_tour_tables(PkTour *t, const char *why);            /* FPS lado a lado e recursos conferidos; chamada no fim ou se o teste for interrompido */
 
 #endif /* PK_TOUR_H */

@@ -9,7 +9,7 @@
 #define SLOTS 2     /* save normal e do Modo Desafio */
 static struct { PkSave sv; char path[128]; int pending; } g_slot[SLOTS];
 static SceUID g_mtx = -1, g_io = -1, g_sem = -1, g_th = -1;
-static int g_err;
+static int g_err, g_done;
 
 /* grava o que estiver pendente; qualquer thread. g_io fica preso durante a gravacao: e o que pk_saver_wait espera */
 static void drain(void)
@@ -28,7 +28,7 @@ static void drain(void)
         sceKernelUnlockMutex(g_mtx, 1);
         if (!go) continue;
         int r = pk_save_write(&sv, path);
-        if (r == 0) pk_logf("[SAVE] %s no cartao", path);
+        if (r == 0) { pk_logf("[SAVE] %s no cartao", path); __atomic_add_fetch(&g_done, 1, __ATOMIC_RELEASE); }
         else {
             pk_logf("[SAVE] ERRO %d ao gravar %s (cartao cheio ou com defeito?): o save anterior continua", r, path);
             __atomic_store_n(&g_err, r, __ATOMIC_RELEASE);
@@ -78,3 +78,5 @@ void pk_saver_write(const PkSave *sv, const char *path)
 void pk_saver_wait(void) { if (g_mtx >= 0) drain(); }
 
 int pk_saver_error(void) { return __atomic_exchange_n(&g_err, 0, __ATOMIC_ACQ_REL); }
+
+int pk_saver_done(void) { return __atomic_load_n(&g_done, __ATOMIC_ACQUIRE); }

@@ -57,7 +57,9 @@ typedef struct PkWNode {
     const char *text, *font;    /* TextBlock: UTF-8, pacote da fonte */
     char    *tbuf;              /* texto trocado por codigo (reusado: o HUD e as falas trocam o tempo todo) */
     int      tcap;
+    float    skew, glow, glow_col[4];   /* Font.SkewAmount; halo do MI_FontGlow_Outline (largura, cor linear) */
     float    font_size, shadow[2], shadow_col[4];
+    float    letter;            /* Font.LetterSpacing (1/1000 em), ver pk_widget_letter */
     uint8_t  justify, fit;      /* ETextJustify 0 esq 1 centro 2 dir; fit = BCS_FitTextBlock (bFitToBox) */
     uint8_t  fit_va;            /* FitVerticalAlignment (padrao 2 = centro) */
     float    fit_nowrap, fit_min;   /* NoWrapMinScale, MinScale */
@@ -101,8 +103,11 @@ typedef struct {
     const char *text, *font;
     float       size_pt;        /* texto: tamanho da fonte (pontos UE) ja com escala */
     float       baseline;       /* texto: linha de base a partir do topo (layout) */
+    float       ls;             /* texto: espaco a mais entre as letras (layout, ja com escala) */
     float       shadow[2];
     uint8_t     shadow_rgba[4];
+    float       glow;           /* texto: halo em volta (0 = sem) */
+    uint8_t     glow_rgba[4];
     uint8_t     has_rot;        /* RenderTransform.Angle/Shear, no layout 1920x1080: 1 = rotacao pura (rot[0..3] = c, s, tx, ty);
                                  * 2 = geral: x' = rot0 x + rot4 y + rot2; y' = rot1 x + rot5 y + rot3 */
     float       rot[6];
@@ -121,6 +126,11 @@ typedef struct {
     void (*measure)(void *user, const char *font_pkg, float size_pt, const char *utf8, float *w, float *line_h,
                     float *baseline);
 } PkWHost;
+
+/* espaco entre letras do Slate (0x14163a305..0x14163a31b): trunc(LetterSpacing * Size * 0,001), somado ao avanco da letra anterior */
+float pk_widget_letter(float spacing, float size_pt);
+/* letras de uma linha (UTF-8), para somar pk_widget_letter * (letras - 1) a largura medida */
+int   pk_widget_letters(const char *s);
 
 #define PKW_MAX_PKGS 64
 

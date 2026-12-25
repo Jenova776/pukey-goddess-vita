@@ -365,7 +365,8 @@ int pk_scene_add_level(PkScene *sc, PkIoStore *ios, PkSchema *s, const char *gam
             if (strcmp(cs, "BP_WarpPoint") && strcmp(cs, "BP_SendEventVolume") && strcmp(cs, "BP_Drinker_Player") &&
                 strcmp(cs, "BP_Board") && strcmp(cs, "BP_GrassPlacementHandler") && strcmp(cs, "BP_DrinkBoard") &&
                 strcmp(cs, "BP_LookPlayerCamera") && strcmp(cs, "BP_InteractObjectReward") &&
-                strcmp(cs, "BP_InteractObject_Rabbit") && strcmp(cs, "BP_LPCandle")) continue;
+                strcmp(cs, "BP_InteractObject_Rabbit") && strcmp(cs, "BP_LPCandle") &&
+                strcmp(cs, "BP_ApproachMessage") && strcmp(cs, "BP_Event000_DoorMessage")) continue;
             int t = pk_bp_export_type(s, ios, &z, (uint32_t)e);
             if (t < 0) continue;
             const uint8_t *p = b + z.header_size + x->serial_offset;
@@ -381,7 +382,16 @@ int pk_scene_add_level(PkScene *sc, PkIoStore *ios, PkSchema *s, const char *gam
             a->cam = (v = pk_uprops_find(vals, cnt, "Camera")) ? pk_prop_i32(v) - 1 : -1;
             v = pk_uprops_find(vals, cnt, "Box");
             if (!v) v = pk_uprops_find(vals, cnt, "InteractBox");   /* coelho */
+            if (!v) v = pk_uprops_find(vals, cnt, "Trigger");       /* mensagens de aproximacao (pk_notice.h) */
             a->box = v ? pk_prop_i32(v) - 1 : -1;
+            if (!strcmp(cs, "BP_ApproachMessage") || !strcmp(cs, "BP_Event000_DoorMessage")) {
+                text_table_key(pk_uprops_find(vals, cnt, "ApproachMessage"), a->it.interact_text, sizeof(a->it.interact_text));
+                text_table_key(pk_uprops_find(vals, cnt, "MessageWhileFamUnavailable"), a->it.interact_text_fam, sizeof(a->it.interact_text_fam));
+                if (strcmp(cs, "BP_ApproachMessage")) {   /* CDO do BP */
+                    if (!a->it.interact_text[0]) snprintf(a->it.interact_text, sizeof(a->it.interact_text), "SYS_BAR_DOOR");
+                    if (!a->it.interact_text_fam[0]) snprintf(a->it.interact_text_fam, sizeof(a->it.interact_text_fam), "SYS_BAR_FAMROOM_DOOR");
+                }
+            }
             if ((v = pk_uprops_find(vals, cnt, "LPLine"))) a->it.lp_line = pk_prop_i32(v);
             if ((v = pk_uprops_find(vals, cnt, "InteractPointID"))) {
                 a->it.interact_id = v->zero ? 0 : v->data[0];
@@ -534,6 +544,10 @@ int pk_scene_add_level(PkScene *sc, PkIoStore *ios, PkSchema *s, const char *gam
             o->has_box = 1;
             memcpy(o->box_m, ci[a->box].world, sizeof(o->box_m));
             memcpy(o->box_ext, &box_ext[a->box * 3], sizeof(o->box_ext));
+            if (!strcmp(a->cls, "BP_ApproachMessage") || !strcmp(a->cls, "BP_Event000_DoorMessage")) {   /* ctor 0x144dc7450 */
+                o->box_ext[0] = o->box_ext[1] = 90.0f;
+                o->box_ext[2] = 120.0f;
+            }
         }
         SC_LOG("[SCENE] ator %s tag '%s' em (%.1f %.1f %.1f)%s", o->cls, o->tag, o->m[12], o->m[13], o->m[14],
                o->has_box ? " (volume)" : "");

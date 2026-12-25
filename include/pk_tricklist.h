@@ -8,7 +8,7 @@
  *   Descoberta (IsSkillItemUnlocked 0x144e0c620) nao vem do save: e a uniao das cartas das bebidas desbloqueadas
  *     (0x144e0eb50). Selo = rank visto < rank atual (0x144e0c590; por rank 0x144e0c670; marcar 0x144e0daf0).
  *   Clique 0x144e643a0 -> dialogo de niveis 0x144e645a0 (so em carta descoberta): 4 WB_TrickList_RankPanel; ate o rank atual
- *     "{0} {1}" = nome + RankLabels (SYS_00TRK_00_01..04), descricao, "{0} : {1}" (0x14793e890) = SYS_05BTN_ING_021 +
+ *     "{0} {1}" = nome + RankLabels (SYS_00TRK_00_01..04), descricao, RequiredAlcoholFormat (CDO) = SYS_05BTN_MNU_051 com o
  *     alcool do rank; acima do rank so UnknownText (SYS_05BTN_MNU_050). Imagem 0x144e64cd0 = DescriptionImage encaixada em
  *     720x720 x DescriptionImageScale. O foco vai para o BackButton e volta a carta ao fechar.
  *   Voltar 0x144e64500: toca ReturnSound (CancelSelected); com o dialogo aberto so o fecha.

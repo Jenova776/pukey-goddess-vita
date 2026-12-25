@@ -165,7 +165,7 @@ int pk_soulhelp_open(PkWidgetSys *ws, PkMainGame *mg, int soul)
         char a[192], b[96];
         pk_maingame_skill_rank_reqs(mg, skill[i], req);
         snprintf(a, sizeof(a), "%s %s", loc(mg, e->skill_name[0] ? e->skill_name : it->item_name), loc(mg, k_rk[rank[i]]));
-        snprintf(b, sizeof(b), "%s : %d", loc(mg, "SYS_05BTN_ING_021"), req[rank[i]]);
+        pk_text_fmt1(b, sizeof(b), loc(mg, "SYS_05BTN_MNU_051"), req[rank[i]]);   /* RequiredAlcoholFormat (CDO) */
         pk_widget_set_text(ws, pk_widget_find_in(p, "NameText"), a);
         pk_widget_set_text(ws, pk_widget_find_in(p, "DescriptionText"), loc(mg, e->desc[rank[i]]));
         pk_widget_set_text(ws, pk_widget_find_in(p, "RequiredAlcoholText"), b);

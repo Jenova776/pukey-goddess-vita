@@ -13,7 +13,7 @@ include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
 
 set(VITA_APP_NAME "PUKEY GODDESS SHOT TRICK")
 set(VITA_TITLEID  "PUKE00001")
-set(VITA_VERSION  "00.01")
+set(VITA_VERSION  "01.10")
 set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
 
 set(CMAKE_C_STANDARD 11)
@@ -63,6 +63,8 @@ target_link_libraries(${PROJECT_NAME}
   SceCommonDialog_stub
   SceAppMgr_stub
   SceAppUtil_stub
+  SceNpTrophy_stub
+  SceRtc_stub
   SceKernelDmacMgr_stub
   mathneon
   stdc++
@@ -78,11 +80,16 @@ vita_create_self(eboot.bin ${PROJECT_NAME} UNSAFE)
 set(LA livearea/contents)
 set(VPK_FILES)
 set(VPK_FLAGS "")
-foreach(f icon0.png pic0.png ${LA}/bg.png ${LA}/startup.png ${LA}/template.xml)
+# trophy/... e trophy.bin: conquistas (tools/make_trophies.py)
+foreach(f icon0.png pic0.png ${LA}/bg.png ${LA}/startup.png ${LA}/template.xml trophy/${VITA_TITLEID}_00/TROPHY.TRP trophy.bin)
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/sce_sys/${f}")
     list(APPEND VPK_FILES "${CMAKE_CURRENT_SOURCE_DIR}/sce_sys/${f}")
     file(RELATIVE_PATH VPK_REL "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/sce_sys/${f}")
-    string(APPEND VPK_FLAGS " -a ${VPK_REL}=sce_sys/${f}")
+    if(f STREQUAL "trophy.bin")
+      string(APPEND VPK_FLAGS " -a ${VPK_REL}=${f}")   # lido pelo jogo em app0:trophy.bin
+    else()
+      string(APPEND VPK_FLAGS " -a ${VPK_REL}=sce_sys/${f}")
+    endif()
   else()
     message(STATUS "sce_sys/${f} nao existe: VPK sem ele")
   endif()

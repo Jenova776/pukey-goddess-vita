@@ -6,6 +6,7 @@
 #include <string.h>
 #include <vitaGL.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/sysmem.h>
 
 #include "pk_iostore.h"
 #include "pk_lookdata.h"
@@ -168,8 +169,29 @@ static uint8_t *g_pool[2];       /* pk_look_reserve: g_strip aponta para ca */
 #define STRIP_SIZE (4096u * 256u * 4u)
 static PkTexture g_tex[2];
 
+/* Com o conjunto de trofeus do sistema, a memoria das janelas (0x8C6000) fica fora do vitaGL (pk_trophy_np_check) e so e usada na abertura:
+ * depois dela as duas tabelas ficam ali, e nao no heap. Mapeada no GXM como o vitaGL faz com o heap (vgl_mem_init). Sem trofeus o bloco
+ * ja e do vitaGL e o pedido falha: vale o heap */
+static void pool_from_dialog(void)
+{
+    void *p = NULL;
+    SceUID uid = sceKernelAllocMemBlock("pk_look", SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_CDIALOG_RW, 2 * STRIP_SIZE, NULL);
+    int r = uid < 0 ? uid : sceKernelGetMemBlockBase(uid, &p);
+    if (r >= 0) r = sceGxmMapMemory(p, 2 * STRIP_SIZE, SCE_GXM_MEMORY_ATTRIB_RW);
+    if (r < 0) {
+        if (uid >= 0) sceKernelFreeMemBlock(uid);
+        pk_logf("[LOOK] tabelas de cor no heap (memoria das janelas: 0x%08X)", (unsigned)r);
+        return;
+    }
+    g_pool[0] = p;
+    g_pool[1] = g_pool[0] + STRIP_SIZE;
+    pk_logf("[LOOK] tabelas de cor na memoria das janelas do sistema (8 MB)");
+}
+
 void pk_look_reserve(void)
 {
+    static int s_tried;
+    if (!s_tried) { s_tried = 1; pool_from_dialog(); }
     for (int i = 0; i < 2; i++) if (!g_pool[i]) g_pool[i] = malloc(STRIP_SIZE);
     if (!g_pool[0] || !g_pool[1]) pk_logf("[LOOK] sem memoria para reservar as tabelas de cor");
 }

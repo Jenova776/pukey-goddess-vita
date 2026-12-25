@@ -22,6 +22,8 @@ void  pk_ui_begin(void);
 float pk_ui_text(const PkUiFamily *fam, float px, float x, float y, uint32_t rgba, const char *utf8);
 /* idem; native = 0: tamanho vindo de uma escala (animada?), ver pk_glyph_raster_size */
 float pk_ui_text_ex(const PkUiFamily *fam, float px, float x, float y, uint32_t rgba, const char *utf8, int native);
+/* espaco a mais entre as letras (pixels) dos proximos pk_ui_text*; 0 = nenhum */
+void  pk_ui_set_letter(float px);
 float pk_ui_text_width(const PkUiFamily *fam, float px, const char *utf8);
 /* metricas da face principal em pixels (ascendente positivo, descendente negativo) */
 void  pk_ui_metrics(const PkUiFamily *fam, float px, float *ascent, float *descent);
@@ -45,6 +47,8 @@ void  pk_ui_set_rotation(const float rot[4]);
 void  pk_ui_set_affine(const float m[6]);
 /* depois dela, perspectiva: (x, y) em pixels -> (X, Y, W), colunas em h[0..2], h[3..5], h[6..8]; pixel = X/W, Y/W. NULL desliga */
 void  pk_ui_set_persp(const float h[9]);
+/* so com a perspectiva: o desenho acompanha a lente do video da carta (k do P_SKILL no pk_post.c); 0 desliga */
+void  pk_ui_set_lens(float k);
 /* as faces de uma familia mudaram (idioma): esquece medidas e glifos */
 void  pk_ui_fonts_changed(void);
 void  pk_ui_end(void);

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "pk_trophy.h"
 #include "pk_chobi.h"
 #include "pk_glass.h"
 #include "pk_growth.h"
@@ -322,6 +323,7 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IOLBF, 1 << 12);
     rs = (unsigned)atoi(argv[5]) * 2654435761u | 1u;
     if (pk_ios_open(&ios, argv[1]) || pk_ios_open(&g, argv[2]) || pk_schema_load(&schema, argv[3], &g) || pk_text_load(&text, &ios, "pt-BR")) return 1;
+    pk_trophy_open("");   /* conquistas so na memoria */
     snprintf(f_norm, sizeof(f_norm), "%s/camp_%s.dat", argv[4], argv[5]);
     snprintf(f_chal, sizeof(f_chal), "%s/camp_%s_d.dat", argv[4], argv[5]);
     pk_progress_load(&prog, &schema, &ios);
@@ -465,5 +467,8 @@ int main(int argc, char **argv)
     state_line("fim");
     printf("[CAMP] resumo semente %s: %.0f min, partidas %d, vitorias %d, derrotas %d, empates %d, fim de jogo %d, retentativas %d, titulo %d, sair/continuar %d, pontos %d, almas %d, "
            "coelhos %d, saves %d, erros %d\n", argv[5], now / 60, st_battle, st_win, st_lose, st_draw, st_over, st_retry, st_title, st_quit, st_pts, st_souls, st_rab, nsave, bad);
+    printf("[CAMP] conquistas:");
+    for (int i = 1; i <= PK_TROPHIES; i++) if (pk_trophy_has(i)) printf(" %d", i);
+    printf("\n");
     return bad ? 2 : 0;
 }

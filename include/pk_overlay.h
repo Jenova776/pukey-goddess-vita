@@ -6,7 +6,7 @@
  *  - ShowGlowImage 0x144d86c60 / 0x144e588b0: ate 8 imagens. APROXIMACAO: o brilho do material e um halo (copia 6% maior na
  *    cor GlowColor) com opacidade em cosseno no periodo PulseSeconds;
  *  - ShowDeathCall 0x144d85c10 / 0x144e557d0: texto com fade, escala 1 -> Scale em ScaleSeconds, faixa BandHeight %.
- *    APROXIMACAO: Size = % da altura da tela; LetterSpacing ignorado;
+ *    APROXIMACAO: a escala muda o tamanho da letra em vez de esticar o desenho;
  *  - Play/StopFullscreenFlipbook 0x144d809c0 / 0x144d8c290: PaperFlipbook centrado, altura Height %;
  *  - PlayStaffRoll 0x144d82ad0 (BCS_StaffRollWidget 0x144e84b10): linhas do RowsTable em 3 colunas; ctor do DA 0x144d312d7:
  *    ColumnGap 60, StartDelay 1, EndHold 2, SkipBGMFade 1; rola ate a ultima linha ficar no centro em TargetDurationSeconds;

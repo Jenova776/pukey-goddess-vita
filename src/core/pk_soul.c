@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "pk_rabbit.h"
+#include "pk_trophy.h"
 #include "pk_zen.h"
 
 #ifdef __vita__
@@ -531,6 +532,7 @@ void pk_soul_grant_key(PkSoulSys *ss, int k)
     ss->owned |= 1u << k;
     ss->ever |= 1u << k;
     SL_LOG("[SOUL] chave %s obtida", ss->key[k].id);
+    pk_trophy_key(ss->key[k].id);
 }
 
 void pk_soul_recalc(PkSoulSys *ss)

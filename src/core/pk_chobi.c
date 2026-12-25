@@ -1968,7 +1968,8 @@ static int choice_tick(PkChobi *c, float dt)
             choice_focus(c, m, 0);
             choice_press(c, m, 0);
         }
-        if (c->in_confirm && m->focus >= 0 && m->pressed < 0) choice_press(c, m, m->focus);
+        /* o toque tambem chega como "proxima" (in_confirm): fora das maos ele nao confirma a mao com foco */
+        if (c->in_confirm && !c->in_tap && m->focus >= 0 && m->pressed < 0) choice_press(c, m, m->focus);
         dirty = 1;
     }
     for (int a = 0; a < PKC_CH_COUNT; a++) {
@@ -2596,6 +2597,28 @@ void pk_chobi_stop_voice(PkChobi *c)
     c->voice = -1;
 }
 
+int pk_chobi_say(PkChobi *c, const char *key)
+{
+    if (c->running || c->is_show) return 0;
+    const char *s = c->text ? pk_text_get(c->text, key) : NULL;
+    char gp[160], ip[256];
+    CH_LOG("[CHOBI] fala %s (fora de script): \"%s\"", key, s ? s : "");
+    dialogue_set(c, s ? s : key);
+    snprintf(gp, sizeof(gp), VOICE_DIR "%s", key);
+    pk_game_path_to_ios(gp, ip, sizeof(ip));
+    c->said_voice = play(c, ip, 1.0f, 0, PK_AUDIO_BUS_VOICE);
+    c->said = 1;
+    return 1;
+}
+
+void pk_chobi_say_end(PkChobi *c)
+{
+    if (!c->said) return;
+    voice_stop(c, c->said_voice);
+    c->said = 0;
+    dialogue_set(c, "");
+}
+
 void pk_chobi_abort(PkChobi *c)
 {
     if (c->running) CH_LOG("[CHOBI] %s interrompido", c->name);
@@ -2886,6 +2909,7 @@ static int start(PkChobi *c, int si, int i)
         return 1;
     case PKC_WAIT_NEXT: return 0;
     case PKC_DIALOGUE: {
+        if (c->said) { voice_stop(c, c->said_voice); c->said = 0; }   /* 0x144de3530: a fala nova toma o lugar */
         const char *key = k->col[0] ? soul_text(c, k->col[0]) : k->key;
         if (!key[0]) {   /* 0x144d7b470: Choice/AcceptDialogue sem texto termina sem mexer na fala */
             if (!k->col[0]) dialogue_set(c, "");

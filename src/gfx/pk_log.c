@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "pk_log.h"
+#include "pk_proof.h"
 
 #define RING (128u * 1024u)
 static char     g_ring[RING];
@@ -90,6 +91,9 @@ void pk_logf(const char *fmt, ...)
     if (n < 0) return;
     if (n > (int)sizeof(buf) - 2) n = (int)sizeof(buf) - 2;
     sceClibPrintf("%s\n", buf);
+    sceKernelLockMutex(g_mtx, 1, NULL);
+    pk_proof_line(buf);              /* so faz algo no teste automatico */
+    sceKernelUnlockMutex(g_mtx, 1);
     buf[n++] = '\n';
     for (;;) {
         sceKernelLockMutex(g_mtx, 1, NULL);

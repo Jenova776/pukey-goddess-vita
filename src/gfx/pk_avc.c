@@ -14,8 +14,8 @@
 #define MAX_FILE  (5 << 20)  /* arquivo inteiro na RAM */
 #define HOLD_CALLS 4         /* quadros de jogo ate a GPU soltar um buffer que saiu da tela */
 
-enum { B_FREE, B_READY, B_SHOWN, B_RETIRED };
-typedef struct { uint8_t *mem; int st, gen, last, age; unsigned seq; } Buf;
+enum { B_FREE, B_READY, B_SHOWN, B_RETIRED, B_KEPT };
+typedef struct { uint8_t *mem; int st, gen, last, age, idx; unsigned seq; } Buf;   /* idx = quadro dentro do clipe */
 
 static struct {
     int run, lib, dec;               /* o que ja foi criado (para desfazer) */
@@ -35,6 +35,7 @@ static struct {
     int rdy_gen;
     /* exibicao */
     int cur, shown_gen;
+    int keep;                          /* quadro preso por pk_avc_keep; -1 = nenhum */
     uint64_t next_us;
     unsigned seq;
     uint64_t t_play;
@@ -145,6 +146,7 @@ static int worker(SceSize args, void *argp)
         }
         lock();
         if (r > 0 && g.gen == gen) {
+            g.b[slot].idx = (int)(out % (unsigned)m.n);
             out++;
             g.b[slot].gen = gen;
             g.b[slot].seq = ++g.seq;
@@ -163,7 +165,7 @@ int pk_avc_start(PkAvcAlloc a, PkAvcFree f, PkAvcLog log)
     memset(&g, 0, sizeof(g));
     g.ffree = f;
     g.log = log;
-    g.cur = -1;
+    g.cur = g.keep = -1;
     g.th = -1;
     int r = sceSysmoduleLoadModule(SCE_SYSMODULE_AVCDEC);
     if (r < 0) log("[AVC] modulo AVCDEC: 0x%08X (segue)", (unsigned)r);
@@ -243,6 +245,26 @@ float pk_avc_length(void)
     return s;
 }
 
+int pk_avc_index(void)
+{
+    lock();
+    int i = g.cur >= 0 && g.shown_gen == g.gen ? g.b[g.cur].idx : -1;
+    unlock();
+    return i;
+}
+
+const void *pk_avc_keep(int on)
+{
+    const void *p = NULL;
+    if (!g.run) return NULL;
+    lock();
+    if (g.keep >= 0 && g.b[g.keep].st == B_KEPT) { g.b[g.keep].st = B_RETIRED; g.b[g.keep].age = 0; }
+    g.keep = on ? g.cur : -1;
+    if (g.keep >= 0) p = g.b[g.keep].mem;
+    unlock();
+    return p;
+}
+
 int pk_avc_frame(const void **buf, int *fresh)
 {
     uint64_t now = sceKernelGetProcessTimeWide();
@@ -255,7 +277,7 @@ int pk_avc_frame(const void **buf, int *fresh)
     int ret = 1, first = g.shown_gen != g.gen;
     unsigned ms = 0;
     if (best >= 0 && (first || now >= g.next_us)) {
-        if (g.cur >= 0) { g.b[g.cur].st = B_RETIRED; g.b[g.cur].age = 0; }
+        if (g.cur >= 0) { g.b[g.cur].st = g.cur == g.keep ? B_KEPT : B_RETIRED; g.b[g.cur].age = 0; }
         g.cur = best;
         g.b[best].st = B_SHOWN;
         uint64_t dur = (uint64_t)(g.frame_s * 1e6f);

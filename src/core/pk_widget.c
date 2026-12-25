@@ -641,9 +641,19 @@ static void read_widget(PkWidgetSys *ws, PkWNode *n, const PSet *ps)
         pslatecol(ps, "ColorAndOpacity", k_white, n->color);
         n->font = pobj(ws, ps, "Font.FontObject", NULL);
         n->font_size = pf(ps, "Font.Size", 24.0f);
+        n->letter = (float)pi(ps, "Font.LetterSpacing", 0);
         n->justify = (uint8_t)pi(ps, "Justification", 0);
         pv2(ps, "ShadowOffset", 1, 1, n->shadow);
         pcol(ps, "ShadowColorAndOpacity", k_clear, n->shadow_col);
+        n->skew = pf(ps, "Font.SkewAmount", 0.0f);
+        const char *fm = pobj(ws, ps, "Font.FontMaterial", NULL);
+        if (fm && strstr(fm, "/MI_FontGlow_Outline")) {
+            /* M_FontGlow = campo de distancia da letra: "Glow Color" com alfa smoothstep(GlowMin, GlowMax, distancia) por baixo da
+             * cor. APROXIMACAO: copias da letra a OutlineSettings.OutlineSize de distancia (pk_uiw.c) */
+            static const float k_black[4] = { 0, 0, 0, 1 }, k_belt[4] = { 0.182451f, 0.237936f, 0.248958f, 1 };
+            n->glow = (float)pi(ps, "Font.OutlineSettings.OutlineSize", 0);   /* int32: como float virava ~1e-45 (sem contorno; 0 no Vita) */
+            memcpy(n->glow_col, strstr(fm, "_BlackBelt") ? k_belt : k_black, sizeof(n->glow_col));
+        }
         n->fit = strstr(n->cls, "FitTextBlock") != NULL && pi(ps, "bFitToBox", 1);
         n->fit_nowrap = pf(ps, "NoWrapMinScale", 0.8f);   /* ctor 0x144e8f0e0 */
         n->fit_min = pf(ps, "MinScale", 0.6f);
@@ -918,7 +928,23 @@ static void bp_hooks(PkWidgetSys *ws, PkWNode *n, const PSet *ps)
         if (l && t) l->text = t;
         return;
     }
-    if (strstr(n->cls, "/WB_Common_Frame#") || strstr(n->cls, "/WB_Setting#") ||
+    if (strstr(n->cls, "/WB_Common_Frame#")) {
+        /* SynchronizeProperties 0x144e375c0 -> 0x144e37470: HeadingText vazio = HeadingRoot Collapsed (como na arvore); com
+         * HeadingSerifText a faixa e o 2o texto mudam (texturas do CDO; 0x143d9cb70 troca so o recurso, fica 883x226) */
+        PkWNode *root = n->nkids ? n->kids[0] : NULL;
+        PkWNode *hr = pk_widget_find_in(root, "HeadingRoot"), *ht = pk_widget_find_in(root, "HeadingTextBlock");
+        PkWNode *hs = pk_widget_find_in(root, "HeadingSerifTextBlock"), *hi = pk_widget_find_in(root, "HeadingFrameImage");
+        const char *t = ptext(ws, ps, "HeadingText"), *s = ptext(ws, ps, "HeadingSerifText");
+        int serif = s && s[0];
+        if (!hr || !ht || !t || !t[0]) return;
+        hr->vis = 3;
+        ht->text = t;
+        if (hs) { hs->text = serif ? s : ""; hs->vis = serif ? 3 : 1; }
+        if (hi) pk_widget_set_brush_texture(ws, hi, serif ? "/Game/Bacchus/Art/UI/Common/Texture/FRAME_HEADING_SERIF"
+                                                          : "/Game/Bacchus/Art/UI/Common/Texture/FRAME_HEADING_NORMAL", 0.0f, 0.0f);
+        return;
+    }
+    if (strstr(n->cls, "/WB_Setting#") ||
         strstr(n->cls, "/WB_MainGame_BeforeStart_V2#") || strstr(n->cls, "/WB_CommonDialogue#") ||
         strstr(n->cls, "/WB_MainGame_RunSkill#") || strstr(n->cls, "/WB_PlayerAnimation#")) return;
     if (strstr(n->cls, "/WB_ChoiseHandItem_Right#")) {
@@ -974,6 +1000,23 @@ static int shown(const PkWNode *n) { return n->vis != 1; }   /* Collapsed nao oc
  * Altura de linha * LineHeightPercentage (o extra fica acima). */
 typedef void (*LineFn)(void *u, const char *line, float lw, float lh, float bl);
 
+float pk_widget_letter(float spacing, float size_pt) { return truncf(spacing * size_pt * 0.001f); }
+
+int pk_widget_letters(const char *s)
+{
+    int n = 0;
+    for (; *s; s++) n += ((uint8_t)*s & 0xC0) != 0x80;
+    return n;
+}
+
+static void meas(PkWidgetSys *ws, const PkWNode *n, float size, const char *s, float *lw, float *lh, float *bl)
+{
+    ws->host.measure(ws->host.user, n->font, size, s, lw, lh, bl);
+    if (n->letter == 0.0f) return;
+    int k = pk_widget_letters(s);
+    if (k > 1) *lw += (float)(k - 1) * pk_widget_letter(n->letter, size);
+}
+
 static void text_lines(PkWidgetSys *ws, const PkWNode *n, float size, float wrap, LineFn fn, void *u)
 {
     const char *s = n->text;
@@ -991,7 +1034,7 @@ static void text_lines(PkWidgetSys *ws, const PkWNode *n, float size, float wrap
         if (pl && par[pl - 1] == '\r') par[--pl] = 0;
         float lw, lh, bl;
         if (wrap <= 0 || !pl) {
-            ws->host.measure(ws->host.user, n->font, size, par, &lw, &lh, &bl);
+            meas(ws, n, size, par, &lw, &lh, &bl);
             fn(u, par, lw, lh * pct, bl + lh * (pct - 1.0f));
         } else {
             size_t st = 0, end = 0, i = 0;   /* linha = [st, end); end = fim visivel */
@@ -1000,11 +1043,11 @@ static void text_lines(PkWidgetSys *ws, const PkWNode *n, float size, float wrap
                 if (!seg) break;
                 memcpy(line, par + st, i + vis - st);
                 line[i + vis - st] = 0;
-                ws->host.measure(ws->host.user, n->font, size, line, &lw, &lh, &bl);
+                meas(ws, n, size, line, &lw, &lh, &bl);
                 if (lw > wrap && end > st) {
                     memcpy(line, par + st, end - st);
                     line[end - st] = 0;
-                    ws->host.measure(ws->host.user, n->font, size, line, &lw, &lh, &bl);
+                    meas(ws, n, size, line, &lw, &lh, &bl);
                     fn(u, line, lw, lh * pct, bl + lh * (pct - 1.0f));
                     st = i;
                 }
@@ -1014,7 +1057,7 @@ static void text_lines(PkWidgetSys *ws, const PkWNode *n, float size, float wrap
             if (end < st) end = st;
             memcpy(line, par + st, end - st);
             line[end - st] = 0;
-            ws->host.measure(ws->host.user, n->font, size, line, &lw, &lh, &bl);
+            meas(ws, n, size, line, &lw, &lh, &bl);
             fn(u, line, lw, lh * pct, bl + lh * (pct - 1.0f));
         }
         if (!e) break;
@@ -1237,6 +1280,7 @@ static void line_draw(void *u, const char *line, float lw, float lh, float bl)
         d->size_pt = n->font_size * t->scale * x->s[1];
         d->x = tx * x->s[0] + x->t[0];
         d->y = t->y * x->s[1] + x->t[1];
+        d->ls = pk_widget_letter(n->letter, n->font_size * t->scale) * x->s[0];
         d->w = lw * x->s[0];
         d->h = lh * x->s[1];
         d->baseline = bl * x->s[1];
@@ -1248,6 +1292,17 @@ static void line_draw(void *u, const char *line, float lw, float lh, float bl)
         d->shadow[0] = n->shadow[0] * x->s[0];
         d->shadow[1] = n->shadow[1] * x->s[1];
         set_rgba(d->shadow_rgba, n->shadow_col, x->op);
+        if (n->glow > 0.0f) {
+            d->glow = n->glow * x->s[1];
+            set_rgba(d->glow_rgba, n->glow_col, x->op);
+        }
+        if (n->skew != 0.0f && !d->has_rot) {   /* SkewAmount: x' = x + k (linha de base - y) */
+            d->has_rot = 2;
+            d->rot[0] = d->rot[5] = 1.0f;
+            d->rot[1] = d->rot[3] = 0.0f;
+            d->rot[4] = -n->skew;
+            d->rot[2] = n->skew * (d->y + d->baseline);
+        }
     }
     t->y += lh;
 }

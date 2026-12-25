@@ -44,5 +44,10 @@ if ($warn) {
 
 $vpk = Join-Path $BuildDir "pukey_vita.vpk"
 if (Test-Path $vpk) {
+    # param.sfo com os campos dos ports que registram trofeus (tools/make_sfo.py)
+    $cm = Get-Content (Join-Path $Root "CMakeLists.txt") -Raw
+    $f = foreach ($n in "TITLEID", "VERSION", "APP_NAME") { if ($cm -match "set\(VITA_$n\s+""([^""]+)""\)") { $Matches[1] } }
+    & python (Join-Path $PSScriptRoot "make_sfo.py") $vpk $f[0] $f[1] $f[2]
+    if ($LASTEXITCODE -ne 0) { Write-Error "make_sfo.py failed"; exit 1 }
     Write-Host "`n[OK] Built VPK: $vpk ($((Get-Item $vpk).Length) bytes)" -ForegroundColor Green
 }

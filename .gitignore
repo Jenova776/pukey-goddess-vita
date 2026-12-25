@@ -15,6 +15,8 @@ __pycache__/
 *.umap
 *.ufont
 *.pktx
+*.trp
+*.TRP
 *.mp4
 *.bin
 *.dat

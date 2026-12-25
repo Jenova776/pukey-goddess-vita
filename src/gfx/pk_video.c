@@ -18,9 +18,9 @@
 
 static SceAvPlayerHandle g_player;
 static int               g_open, g_inited;
-static GLuint            g_tex[NUM_TEX];
+static GLuint            g_tex[NUM_TEX + 1];   /* a ultima e a do quadro guardado (pk_video_keep) */
 static int               g_sync;
-static SceGxmTexture    *g_gxm[NUM_TEX];
+static SceGxmTexture    *g_gxm[NUM_TEX + 1];
 static uint64_t          g_open_time;
 static int               g_cur = -1;
 static PkVideoFrame      g_last;
@@ -216,10 +216,11 @@ static int audio_thread(SceSize args, void *argp)
  * desmapeada (queda no Vita3K ao fechar o video em tela cheia). */
 #define PARK_DIM 64
 static uint8_t *g_park;
+static int      g_kept;
 
 static void park_textures(void)
 {
-    for (int i = 0; g_park && i < NUM_TEX; i++)
+    for (int i = 0; g_park && i < NUM_TEX + (g_kept ? 0 : 1); i++)   /* o guardado e do decodificador proprio, que segue vivo */
         sceGxmTextureInitLinear(g_gxm[i], g_park, SCE_GXM_TEXTURE_FORMAT_YVU420P2_CSC1, PARK_DIM, PARK_DIM, 0);
 }
 
@@ -228,8 +229,8 @@ int pk_video_init(void)
     int r = sceSysmoduleLoadModule(SCE_SYSMODULE_AVPLAYER);
     if (r < 0) { pk_logf("[VIDEO] modulo AvPlayer: 0x%08X", (unsigned)r); return -1; }
     /* texturas cujo storage sera o frame do AvPlayer (o vitaGL nao e dono da memoria: nunca deletar) */
-    glGenTextures(NUM_TEX, g_tex);
-    for (int i = 0; i < NUM_TEX; i++) {
+    glGenTextures(NUM_TEX + 1, g_tex);
+    for (int i = 0; i < NUM_TEX + 1; i++) {
         glBindTexture(GL_TEXTURE_2D, g_tex[i]);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
         g_gxm[i] = vglGetGxmTexture(GL_TEXTURE_2D);
@@ -263,6 +264,7 @@ static void avc_shutdown(void)
 {
     if (!pk_avc_running()) return;
     glFinish();
+    g_kept = 0;
     park_textures();
     memset(&g_last, 0, sizeof(g_last));
     g_avc_buf = NULL;
@@ -288,6 +290,28 @@ static void show_frame(const void *data, int w, int h)
     g_last.h = show_h;
     g_last.u1 = 1.0f;
     g_last.v1 = v1;
+}
+
+int pk_video_keep(PkVideoFrame *f)
+{
+    if (!f) {
+        if (g_kept) pk_avc_keep(0);
+        g_kept = 0;
+        return 0;
+    }
+    const void *p = g_avc_on && g_last.tex ? pk_avc_keep(1) : NULL;
+    if (!p || p != g_avc_buf) {
+        if (p) pk_avc_keep(0);
+        return -1;
+    }
+    sceGxmTextureInitLinear(g_gxm[NUM_TEX], p, SCE_GXM_TEXTURE_FORMAT_YVU420P2_CSC1, PK_AVC_W, PK_AVC_H, 0);
+    sceGxmTextureSetMinFilter(g_gxm[NUM_TEX], SCE_GXM_TEXTURE_FILTER_LINEAR);
+    sceGxmTextureSetMagFilter(g_gxm[NUM_TEX], SCE_GXM_TEXTURE_FILTER_LINEAR);
+    g_kept = 1;
+    *f = g_last;
+    f->tex = g_tex[NUM_TEX];
+    f->stale = 0;
+    return 0;
 }
 
 static int avc_open(const char *path, int loop)
@@ -388,14 +412,24 @@ static int avc_update(PkVideoFrame *out)
     if (buf && buf != g_avc_buf) { show_frame(buf, PK_AVC_W, PK_AVC_H); g_avc_buf = buf; }
     *out = g_last;
     out->stale = !fresh;
+    out->frame = pk_avc_index();
     if (r == 0 && !g_hold) { pk_video_close(); memset(out, 0, sizeof(*out)); }
     return r;
 }
+
+static int player_update(PkVideoFrame *out);
 
 int pk_video_update(PkVideoFrame *out)
 {
     cb_log_flush();
     if (g_avc_on) return avc_update(out);
+    int r = player_update(out);
+    out->frame = -1;
+    return r;
+}
+
+static int player_update(PkVideoFrame *out)
+{
     if (!g_open) { memset(out, 0, sizeof(*out)); return 0; }
     static int s_was_active = -1;
     int active = sceAvPlayerIsActive(g_player) ? 1 : 0;

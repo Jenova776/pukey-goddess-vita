@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "pk_trophy.h"
 #include "pk_maingame.h"
 #include "pk_scene.h"
 
@@ -370,6 +371,7 @@ int main(int argc, char **argv)
     pk_scene_add_level(&sc, &ios, &s, "/Game/Bacchus/Maps/Sandbox/MainGame/LV_Sandbox_MainGame", PK_SCENE_ALWAYS_LOADED);
     int h = pk_scene_find_class(&sc, "BP_GrassPlacementHandler");
     if (h < 0) return 1;
+    pk_trophy_open("");
     float hp[3] = { sc.actors[h].m[12], sc.actors[h].m[13], sc.actors[h].m[14] };
     if (pk_glass_init(&gs, &ios, &s, hp, sc.actors[h].vec) != 0) return 1;
     mg.rng = 12345;
@@ -377,6 +379,9 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IONBF, 0);
     cards();
     rules();
+    printf("conquistas:");
+    for (int i = 1; i <= PK_TROPHIES; i++) if (pk_trophy_has(i)) printf(" %d", i);
+    printf("\n");
     printf("trick_test: %d conferencias, %d falhas\n", g_ok, g_fail);
     return g_fail != 0;
 }

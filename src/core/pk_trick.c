@@ -30,6 +30,7 @@
 
 #include "pk_bpclass.h"
 #include "pk_mg_int.h"
+#include "pk_trophy.h"
 
 #define CHECK_ID      1     /* DA_MainGameRule.CheckSkillItem */
 #define DRINK_FRONT   30    /* GA_SkillEffect_SelectGlass_ChangeDrinkByCoinflip: cara -> Agua */
@@ -979,6 +980,7 @@ void pkt_fam_apply(PkMainGame *m)
                 memset(&m->hand[h], 0, sizeof(m->hand[h]));
                 m->hand[h].skill_idx = si;
                 m->hand[h].remain = m->skills[si].auto_turns;
+                pk_trophy_hand_card(id);   /* HANGOVER 0x144e0f570 */
                 break;
             }
             case PKFR_FAM_INVERT: t->invert = 1; break;

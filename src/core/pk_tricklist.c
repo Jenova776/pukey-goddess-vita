@@ -142,7 +142,7 @@ static void open_dialog(PkTrickList *m, int ci)
         if (e && r <= rank) {
             char a[192], b[96];
             snprintf(a, sizeof(a), "%s %s", loc(m, e->skill_name[0] ? e->skill_name : it->item_name), loc(m, k_rk[r]));
-            snprintf(b, sizeof(b), "%s : %d", loc(m, "SYS_05BTN_ING_021"), req[r]);
+            pk_text_fmt1(b, sizeof(b), loc(m, "SYS_05BTN_MNU_051"), req[r]);   /* RequiredAlcoholFormat (CDO) */
             put(m, p, "NameText", a);
             put(m, p, "DescriptionText", loc(m, e->desc[r]));
             put(m, p, "RequiredAlcoholText", b);

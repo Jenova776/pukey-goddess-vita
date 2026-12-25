@@ -23,6 +23,11 @@
 #include "pk_collide.h"
 #include "pk_pilot.h"
 #include "pk_tour.h"
+#include "pk_shot.h"
+#include "pk_watch.h"
+#include "pk_trophy.h"
+#include "pk_trophy_np.h"
+#include "pk_trophyui.h"
 #include "pk_post.h"
 #include "pk_cammix.h"
 #include "pk_player.h"
@@ -61,6 +66,8 @@
 #include "pk_dirty.h"
 #include "pk_msgscreen.h"
 #include "pk_saver.h"
+#include "pk_fammouth.h"
+#include "pk_notice.h"
 #include "pk_help.h"
 #include "pk_hud.h"
 #include "pk_interact.h"
@@ -125,9 +132,12 @@ static int g_debug_skip;        /* diagnostico " +pula": pula os quadrinhos */
 static int g_debug_cont;        /* diagnostico "cont"/"evt": 7 com Continuar em vez de Novo jogo */
 static int g_debug_ch;          /* diagnostico "cont +desafio": botao Modo Desafio do titulo */
 static int g_debug_again;       /* diagnostico " +denovo": "Continuar" na tela de crescimento */
+static float g_debug_photo;      /* diagnostico " +foto=N": a cada N s grava a tela em ux0:data/pukey/foto_<n>.ppm (serve com a tela do PC bloqueada) */
 static char g_debug_cards[48];  /* diagnostico "... +cartas=4,8,6@50@3@2" (PkMainGame.test_cards) */
 static int g_debug_nega;        /* diagnostico "... +nega": pulso negativo com qualquer alcool */
+static int g_debug_mouth;       /* diagnostico " +boca": boca da Fam sempre aberta (1 s pequena, 1 s grande), para conferir a posicao */
 static int g_debug_bench;       /* arquivo ux0:data/pukey/bench: mede o desenho e fecha (pk_bench.h) */
+static int g_debug_trophy;      /* diagnostico "trof": no titulo libera 3 conquistas e abre a lista; " +pausa +trofeu": abre na pausa */
 static int g_debug_menu;        /* diagnostico "menu": Continuar + roteiro do menu de pausa */
 static int g_debug_room;        /* " +quarto": o piloto entra no quarto da Fam (porta 2, 3a opcao) e sai pela porta 26 */
 static int g_debug_door;        /* " +porta" no fim do gatilho: o piloto vai direto a porta/banco */
@@ -138,6 +148,7 @@ static char g_debug_evt[200];   /* diagnostico "evt /Game/...": roda esse script
 #define PK_QUIT_FADE 3.0f   /* WB_Title "Start Quit": StopAllBGM(3,0) */
 #define PK_SETTINGS_FILE PK_DATA_DIR "/settings.ini"
 #define PK_SAVE_FILE     PK_DATA_DIR "/save.dat"
+#define PK_TROPHY_FILE   PK_DATA_DIR "/trophies.dat"
 static PkUserSettings g_user;   /* configuracoes aplicadas (WB_Setting) */
 static PkSave g_save;
 static PkProgress *g_prog_ptr;
@@ -182,14 +193,36 @@ static void sw_export(void *u);
 #define PK_CS_PROLOGUE "/Game/Bacchus/EventScript/Event/EVENT_000/CS_EVENT_000_00"
 #define PK_BGM_BASE 1.0f   /* todos os SoundWave, SoundClass e SoundMix do jogo tem volume 1 (censo); ver MONO_GAIN no pk_audio.c */
 
+static int  g_voice_id = -1;      /* ultima fala pedida */
+static char g_voice_path[256];
 static int chobi_play(void *u, const char *path, float vol, int loop, int bus)
 {
     (void)u;
-    return pk_audio_play_bus(path, vol, loop, bus);
+    int id = pk_audio_play_bus(path, vol, loop, bus);
+    if (bus == PK_AUDIO_BUS_VOICE) {   /* boca da Fam: de quem e a fala que esta tocando */
+        g_voice_id = id;
+        snprintf(g_voice_path, sizeof(g_voice_path), "%s", path);
+    }
+    return id;
 }
 
 static int chobi_play_from(void *u, const char *path, float vol, int loop, int bus, int from) { (void)u; return pk_audio_play_from(path, vol, loop, bus, from); }
-static void chobi_voice_effect(void *u, int on, float fade) { (void)u; pk_audio_voice_effect(on, fade); }
+/* Efeito "Abyss" nas falas: pedido do script (Set/ClearVoiceEffect) ou nivel 4 (DefaultGame.ini, BCS_DeveloperSettings_VoiceEffect:
+ * ProfileByGameLevel ((4,"Abyss")), DefaultFadeSeconds 0,15; ligado com o visual do nivel 0x144e01ce0, solto em 0x144e00660). O do
+ * script tem prioridade e, ao sair, volta o do nivel (0x144d52870) */
+static int   g_vfx_script, g_vfx_on;
+static float g_vfx_fade = 0.15f;
+static void voice_effect_tick(int level)
+{
+    int on = g_vfx_script || level == 4;
+    if (on != g_vfx_on) {
+        g_vfx_on = on;
+        pk_audio_voice_effect(on, g_vfx_fade);
+        pk_logf("[AUDIO] efeito de voz Abyss: %s (nivel %d, script %d)", on ? "ligado" : "desligado", level, g_vfx_script);
+    }
+    g_vfx_fade = 0.15f;
+}
+static void chobi_voice_effect(void *u, int on, float fade) { (void)u; g_vfx_script = on; g_vfx_fade = fade; }
 
 static int chobi_playing(void *u, int voice)
 {
@@ -214,7 +247,7 @@ static void chobi_stop(void *u, int voice)
 /* BP_SendEventVolume (kismet): OnComponentBeginOverlap(Box) -> DoOnce -> SendChobiEvent(Event010.00) */
 #define PK_EVENT_VOLUME_TAG "Bacchus.Event.Script.Event010.00"
 /* copos (2 quads cada) + garrafas do BP_DrinkBoard (icone + ate 2 digitos cada) */
-#define PK_SW_QUADS (5 * PKG_MAX + 26 + PK_CANDLES + PK_RABBIT_MAX)   /* + 1: Fam 2D da busca, + 1: fantasma da alma, coelhos */
+#define PK_SW_QUADS (5 * PKG_MAX + 27 + PK_CANDLES + PK_RABBIT_MAX)   /* + 1: Fam 2D da busca, + 1: fantasma da alma, coelhos */
 /* Fam 2D do modo de busca: textura do Plane no LV_Sandbox_SearchMode_Fam (MID_BaseM_UnLitMasked_RemovePostProcess) */
 #define PK_SEARCH_FAM_TEX "/Game/Bacchus/Art/Character/Fam/Texture/T_FAM_STAND/T_FAM_STAND1_I_TYPEA"
 typedef struct {
@@ -333,6 +366,11 @@ typedef struct {
     PkBoardEyes eyes;
     int         board_shakes, board_side;              /* PkMainGame.shake_req ja atendidos; verso do placar pedido */
     PkGlowState     glow;                     /* contorno do objeto em foco (pk_glow.h) */
+    int         wn;                           /* quads em wq (sw_glass_tick) */
+    PkMouth     mouth;                        /* boca da Fam (pk_fammouth.h) */
+    int         mouth_ok, mouth_voice, mouth_seen;   /* mouth_ok: 0 a ler, 1 lida, -1 falhou */
+    PkApproachText appr;                      /* mensagens das portas (pk_notice.h) */
+    const char *appr_said;                    /* fala da Fam da porta em curso */
 } SearchWorld;
 static SearchWorld g_sw;
 
@@ -652,6 +690,7 @@ static void sw_rabbits_tick(SearchWorld *w, float dt)
     int i = w->rab_cur;
     w->rab_cur = -1;
     w->rab[i].hidden = w->rab[i].found = 1;
+    pk_trophy_unlock(32);   /* RABBIT_FOUND 0x144e1b010 */
     w->it->pt[w->rab[i].pt].active = 0;
     pk_logf("[RABBIT] coelho do ponto %d encontrado", w->rab[i].spot);
     mg_on_save(w);
@@ -1517,7 +1556,76 @@ static void sw_glass_tick(SearchWorld *w, float dt, const float *cam)
             memcpy(o->color, g[i].color, sizeof(o->color));
         }
     }
+    w->wn = m;
     if (w->wq) pk_world_set_quads(w->world, w->wq, m);
+}
+
+/* Boca da Fam por cima do video dela, na fala do dialogo (BCS_FamLipSyncComponent, regras no pk_fammouth.h). Depois do
+ * pk_video_update: usa o numero do quadro que vai para a tela. */
+static void sw_mouth_tick(SearchWorld *w, const PkVideoFrame *vf, const char *movie, int shown, float dt)
+{
+    if (!w->world || !w->schema) return;
+    PkMouth *mo = &w->mouth;
+    if (!w->mouth_ok) {
+        int n = pk_mouth_init(mo, w->schema, w->ios);
+        w->mouth_ok = n > 0 ? 1 : -1;
+        w->mouth_voice = -1;
+        pk_logf(n > 0 ? "[BOCA] %d clipes da Fam com boca" : "[BOCA] DA_FamMouthTable ilegivel (%d): a boca nao acompanha a voz", n);
+    }
+    if (w->mouth_ok < 0) return;
+    int v = w->chobi && w->chobi->voice == g_voice_id ? g_voice_id : -1;
+    float t = v >= 0 ? pk_audio_time(v) : -1.0f;
+    if (v >= 0 && t >= 0.0f && v != w->mouth_voice) {   /* ja abriu: o .uasset esta na memoria (pk_prefetch.h) */
+        int n = pk_mouth_voice(mo, w->schema, w->ios, g_voice_path);
+        w->mouth_voice = v;
+        if (n <= 0) pk_logf("[BOCA] %s sem envelope (%d)", g_voice_path, n);
+    }
+    int st = pk_mouth_tick(mo, dt, v == w->mouth_voice ? t : -1.0f);
+    if (g_debug_mouth) st = 1 + (int)(sceKernelGetProcessTimeWide() / 1000000 & 1);
+    const PkMouthClip *c = shown && vf->tex && !vf->stale && vf->frame >= 0 ? pk_mouth_clip(mo, movie) : NULL;
+    const char *tex;
+    float uv[4], p[4][3];
+    if (!c) return;
+    int wait = 0;   /* as texturas do clipe sobem antes da 1a fala, uma por quadro */
+    for (int k = 0; k < 2 && !wait; k++)
+        for (int i = 0; i < c->s[k].ntex && !wait; i++) wait = pk_world_feed(w->world, c->s[k].tex[i], 1) != 2;
+    if (!pk_mouth_rect(c, st, vf->frame, &tex, uv)) return;
+    if (!w->wq) w->wq = (PkWorldQuad *)calloc(PK_SW_QUADS, sizeof(PkWorldQuad));
+    if (!w->wq || w->wn >= PK_SW_QUADS || !pk_world_video_quad(w->world, uv, p)) return;
+    PkWorldQuad *o = &w->wq[w->wn];
+    static const int k_c[6] = { 0, 1, 3, 0, 3, 2 };
+    memset(o, 0, sizeof(*o));
+    o->tex = tex;
+    for (int i = 0; i < 6; i++) {
+        memcpy(o->xyz[i], p[k_c[i]], sizeof(o->xyz[i]));
+        o->xyz[i][1] += 0.3f;   /* a frente do PlaneMovie, virado para +Y */
+        o->uv[i][0] = (float)(k_c[i] & 1);
+        o->uv[i][1] = (float)(k_c[i] >> 1);
+    }
+    /* Brightness 0,95 e Saturation -0,05 do MI_Fam_Movie sobre o tom medio da boca */
+    o->color[0] = 0.940f; o->color[1] = 0.957f; o->color[2] = 0.956f; o->color[3] = 1.0f;
+    o->stencil = 1;
+    pk_world_set_quads(w->world, w->wq, w->wn + 1);
+    if (w->mouth_seen != v) {
+        w->mouth_seen = v;
+        pk_logf("[BOCA] %s quadro %d estado %d em %.2f s de %s", c->movie, vf->frame, st, (double)t, strrchr(g_voice_path, '/') ? strrchr(g_voice_path, '/') + 1 : g_voice_path);
+    }
+}
+
+/* mensagens das portas; shared = WB_SharedDialogue (NULL = sem tela) */
+static void sw_approach_tick(SearchWorld *w, PkChobi *c, PkWidgetSys *shared, float dt)
+{
+    const char *key = NULL;
+    int speech = 0;
+    if (w->search_phase && w->active && w->scene) {
+        PkApproachIn in = { { w->pl.pos[0], w->pl.pos[1], w->pl.pos[2] }, { w->cam_m[12], w->cam_m[13] }, { w->cam_m[0], w->cam_m[1] },
+                            g_challenge || (w->mg && w->mg->fam_in_room), w->mg ? w->mg->game_level : 1, w->mg ? (unsigned)pk_maingame_key_spots(w->mg) : 0u };
+        pk_approach_pick(w->scene, &in, &key, &speech);
+    }
+    const char *say = speech ? key : NULL;
+    if (w->appr_said && w->appr_said != say) { pk_chobi_say_end(c); w->appr_said = NULL; }
+    if (say && !c->said && pk_chobi_say(c, say)) w->appr_said = say;
+    if (shared && pk_approach_text(&w->appr, shared, c->text, speech ? NULL : key, dt)) pk_widget_layout(shared, PK_W_LAYOUT_W, PK_W_LAYOUT_H);
 }
 
 /* ---- jogo principal (pk_maingame.c) ---- */
@@ -1582,6 +1690,8 @@ static void sw_export(void *u)
     }
 }
 
+static PkToast g_toast;          /* WB_AutoSaveToast (pk_notice.h) */
+static int     g_toast_req, g_toast_base;
 static void mg_on_save(void *u)
 {
     SearchWorld *w = u;
@@ -1590,6 +1700,7 @@ static void mg_on_save(void *u)
     if (save_write(&g_save, save_path()) == 0) {
         if (!g_challenge) g_has_save = 1;
         if (g_prog_ptr) g_prog_ptr->total_xp = g_save.total_xp;
+        if (!g_toast_req) { g_toast_req = 1; g_toast_base = pk_saver_done(); }   /* o aviso sai quando a gravacao terminar bem */
         pk_logf("[SAVE] gravando em %s (lv=%d rodada=%d xp=%d moedas=%d)", save_path(),
                 g_save.game_level, g_save.cleared_round + 1, g_save.total_xp, g_save.coins);
     } else {
@@ -2117,6 +2228,26 @@ static int glass_under(const PkGlassSys *gs, const float cam[16], float fov_deg,
     return best;
 }
 
+/* garrafa do BP_DrinkBoard sob o toque: planos de 60 cm presos a mesa a cada 15 cm, entao vale a meia distancia */
+static int bottle_under(const PkGlassSys *gs, const float cam[16], float fov_deg, float tx, float ty)
+{
+    for (int i = 0; i < pk_glass_board_count(gs); i++) {
+        float d[3], sx[2], sy[2];
+        for (int e = 0; e < 2; e++) {   /* cantos: base esquerda, topo direito */
+            d[0] = gs->board_root[0] + gs->b[i].rel[0] - cam[12];
+            d[1] = gs->board_root[1] + gs->b[i].rel[1] - cam[13];
+            d[2] = gs->board_root[2] + gs->b[i].rel[2] + (e ? 55.0f : 0.0f) - cam[14];
+            float z = d[0] * cam[0] + d[1] * cam[1] + d[2] * cam[2];
+            if (z < 1.0f) return -1;
+            float k = PK_W_LAYOUT_W * 0.5f / (z * tanf(fov_deg * 0.5f * 0.0174532925f));
+            sx[e] = PK_W_LAYOUT_W * 0.5f + (d[0] * cam[4] + d[1] * cam[5] + d[2] * cam[6] + (e ? 7.5f : -7.5f)) * k;
+            sy[e] = PK_W_LAYOUT_H * 0.5f - (d[0] * cam[8] + d[1] * cam[9] + d[2] * cam[10]) * k;
+        }
+        if (tx >= sx[0] && tx <= sx[1] && ty >= sy[1] && ty <= sy[0]) return i;
+    }
+    return -1;
+}
+
 /* Projeta o WidgetComponent BoardWidget do BP_Board (DrawSize 512x512, RelativeLocation (0,4,5), Scale 0,075 ->
  * 38,4 cm) pela camera atual (m = matriz da camera UE: col 0 fwd, col 1 right, col 2 up, col 3 pos) em 1920x1080. */
 static void draw_board_ui(const SearchWorld *w, const float cam_m[16], float fov_deg)
@@ -2176,7 +2307,9 @@ static void draw_board_ui(const SearchWorld *w, const float cam_m[16], float fov
     for (int k = 0; k < 3; k++) { m[k] = h[1][k]; m[3 + k] = h[2][k]; m[6 + k] = h[0][k] - hw * h[1][k] - hh * h[2][k]; }
     /* tamanho das letras no atlas: o que aparece na tela, com teto (colado no placar elas so ficam um pouco menos nitidas) */
     float sc = us * f / (cz > 1.0f ? cz : 1.0f);
+    pk_ui_set_lens(pk_post_on() ? w->fx.lens * 4.0f : 0.0f);
     pk_uiw_draw_persp(back ? &w->mg->board_ui->back : &w->mg->board_ui->ws, m, sc > 1.5f ? 1.5f : sc);
+    pk_ui_set_lens(0.0f);
 }
 
 /* UI por cima do mundo: fala (WB_SharedDialogue), HUD, truques (SelectTrickCard), quadrinhos e escolha (WB_Choise) */
@@ -2515,6 +2648,7 @@ static PkUiFonts g_uifonts;
 static void load_language(PkText *text, PkIoStore *ios, int lang)
 {
     pk_text_load(text, ios, pk_settings_culture(lang));
+    pk_trophyui_set_lang(lang);
     if (pk_uifonts_set_lang(&g_uifonts, pk_settings_culture(lang))) pk_ui_fonts_changed();
 }
 
@@ -2525,6 +2659,7 @@ static void relang_world(const PkText *from, const PkText *to, PkWidgetSys *shar
     int n = 0, k = 0;
     PkMainGame *m = g_sw.mg;
     if (shared) w[n++] = shared;
+    if (g_toast.ok) w[n++] = &g_toast.ws;
     if (g_sw.hud && g_sw.hud->ok) {
         w[n++] = &g_sw.hud->ws;
         for (int i = 0; i < 2; i++) if (g_sw.hud->bonus[i].used) w[n++] = &g_sw.hud->bonus[i].ws;
@@ -2575,11 +2710,32 @@ static void frame_swap(void)
 static void clocks_check(void)
 {
     const int a = scePowerGetArmClockFrequency(), g = scePowerGetGpuClockFrequency();
+    if (scePowerGetGpuXbarClockFrequency() < 166) scePowerSetGpuXbarClockFrequency(166);
     if (a >= 444 && g >= 222) return;
     if (a < 444) scePowerSetArmClockFrequency(444);
     if (g < 222) scePowerSetGpuClockFrequency(222);
     static int s_n;
     if (s_n++ < 10) pk_logf("[PERF] clocks estavam em arm %d, gpu %d MHz; agora arm %d, gpu %d", a, g, scePowerGetArmClockFrequency(), scePowerGetGpuClockFrequency());
+}
+
+#define TOUR_REPORT PK_DATA_DIR "/relatorio_fps.txt"
+#define TOUR_SHOTS  PK_DATA_DIR "/teste"
+#define TOUR_SAVE   PK_DATA_DIR "/teste/save_teste.dat"
+static uint32_t g_tour_files;
+static int g_tour_stress;
+
+/* saves e configuracoes do jogador: o teste nao pode mexer neles */
+static uint32_t tour_files_hash(void)
+{
+    static const char *const k[] = { PK_SAVE_FILE, PK_SAVE_CHALLENGE, PK_SETTINGS_FILE };
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < 3; i++) {
+        FILE *f = fopen(k[i], "rb");
+        int c;
+        if (f) { while ((c = fgetc(f)) != EOF) h = (h ^ (uint32_t)c) * 16777619u; fclose(f); }
+        h = (h ^ (uint32_t)(f ? 256 : 257)) * 16777619u;
+    }
+    return h;
 }
 
 /* save inventado e gatilhos do piloto para o trecho atual; acabaram os trechos -> medicao detalhada do pk_bench */
@@ -2591,13 +2747,16 @@ static void tour_setup(PkProgress *prog)
     memset(&g_retry, 0, sizeof(g_retry));
     pk_save_default(&n);
     g_debug_evt[0] = 0;
-    g_debug_skip = 0;
+    g_debug_skip = g_debug_menu = g_debug_room = 0;
+    g_debug_pose[0] = g_debug_cards[0] = 0;
     g_debug_diff = 7;
     g_debug_cont = 1;
     g_has_save = 1;
     if (!sg) {
         g_tour.on = 0;
         g_debug_bench = 1;   /* antes de qualquer gravacao: save_write continua bloqueado */
+        pk_tour_out(&g_tour, tour_files_hash() == g_tour_files ? "arquivos do jogador (saves e configuracoes): intactos"
+                                                               : "arquivos do jogador (saves e configuracoes): MUDARAM durante o teste");
         g_save = n;
         g_save.fam_won_once = 1;
         pk_logf("[BENCH] medicao: entrando na partida sozinho");
@@ -2607,9 +2766,15 @@ static void tour_setup(PkProgress *prog)
     else { g_save = n; g_save.game_level = sg->level; g_save.fam_won_once = sg->kind != PK_TOUR_NEWGAME; }
     if (sg->kind == PK_TOUR_NEWGAME) { g_debug_cont = g_has_save = 0; g_debug_skip = 1; }
     if (sg->script) snprintf(g_debug_evt, sizeof(g_debug_evt), "%s", sg->script);
+    if (sg->flags & PK_TF_MENU) g_debug_menu = 1;
+    if (sg->flags & PK_TF_CARDS) snprintf(g_debug_cards, sizeof(g_debug_cards), "4,8,6,1@50@3@2");   /* mao @ alcool @ nivel @ medidor da regra */
+    if (sg->flags & PK_TF_SEARCH) { g_save.srch_on = g_save.srch_win = 1; g_save.srch_left = 2; }
+    if (sg->flags & PK_TF_KEY) g_save.keys_owned = g_save.keys_ever = 2;   /* ouro */
+    if (sg->flags & PK_TF_DOOR) snprintf(g_debug_pose, sizeof(g_debug_pose), "-320,22,180,0/600,-115,0,0");   /* banheiro / entrada */
+    if (sg->flags & PK_TF_ROOM) g_save.fam_in_room = g_debug_room = 1;
     prog->total_xp = g_save.total_xp;
     prog->difficulty = g_save.difficulty;
-    pk_logf("[PASSEIO] trecho %d de %d: %s", g_tour.seg + 1, pk_tour_count(), sg->name);
+    pk_logf("[PASSEIO] %s, trecho %d de %d: %s", pk_tour_res(g_tour.pass), g_tour.seg + 1, pk_tour_count(), sg->name);
 }
 
 static int tour_phase(const PkChobi *c)
@@ -2632,6 +2797,37 @@ static int tour_phase(const PkChobi *c)
 }
 
 /* gravacao que falhou: aviso por 8 s por cima de tudo (o jogo segue) */
+/* conquistas: lista (SELECT no titulo e no menu de pausa) e aviso, por cima de tudo */
+static void trophy_draw(int hint, float hx, float hy)
+{
+    static uint64_t s_t;
+    uint64_t now = sceKernelGetProcessTimeWide();
+    float dt = s_t ? (float)(now - s_t) * 1e-6f : 0.0f;
+    s_t = now;
+    if (!g_uifonts.main.nfaces) return;
+    if (hint) pk_trophyui_hint(&g_uifonts.main, hx, hy);
+    pk_trophyui_draw(&g_uifonts.main, g_uifonts.head.nfaces ? &g_uifonts.head : &g_uifonts.main, dt);
+}
+
+static void trophy_input(const SceCtrlData *pad, unsigned pressed, const SceTouchData *td)
+{
+    static uint64_t s_t;
+    uint64_t now = sceKernelGetProcessTimeWide();
+    float dt = (float)(now - s_t) * 1e-6f;
+    s_t = now;
+    PkTrophyIn in = { 0 };
+    in.up = (pressed & SCE_CTRL_UP) != 0;
+    in.down = (pressed & SCE_CTRL_DOWN) != 0;
+    in.left = (pressed & (SCE_CTRL_LEFT | SCE_CTRL_LTRIGGER)) != 0;
+    in.right = (pressed & (SCE_CTRL_RIGHT | SCE_CTRL_RTRIGGER)) != 0;
+    in.held = (pad->buttons & SCE_CTRL_DOWN) || pad->ly > 200 ? 1 : (pad->buttons & SCE_CTRL_UP) || pad->ly < 56 ? -1 : 0;
+    in.close = (pressed & (SCE_CTRL_CIRCLE | SCE_CTRL_SELECT)) != 0;
+    in.touch = td->reportNum > 0;
+    if (in.touch) { in.tx = (float)td->report[0].x * 0.5f; in.ty = (float)td->report[0].y * 0.5f; }
+    pk_trophyui_input(&in, dt > 0.1f ? 0.1f : dt);
+    if (in.close) se_play("/Game/Bacchus/Audio/SE/ClickButton");
+}
+
 static void save_notice(void)
 {
     static uint64_t s_until;
@@ -2648,6 +2844,133 @@ static void save_notice(void)
     pk_ui_end();
 }
 
+/* +foto: no Vita3K so le a tela com disable-surface-sync: false (tools/foto_vita3k.sh) */
+static void photo_tick(void)
+{
+    static uint64_t s_next;
+    static int s_n;
+    uint64_t now = sceKernelGetProcessTimeWide();
+    if (g_debug_photo <= 0.0f || now < s_next || s_n >= 60) return;
+    if (g_debug_photo < 0.1f && !(g_sw.mg && g_sw.mg->trick && g_sw.mg->trick->has_run)) return;   /* +foto=0.05: so durante o video da carta */
+    s_next = now + (uint64_t)(g_debug_photo * 1e6f);
+    uint8_t *px = (uint8_t *)malloc(SCREEN_W * SCREEN_H * 4);
+    char path[64];
+    snprintf(path, sizeof(path), PK_DATA_DIR "/foto_%02d.ppm", s_n);
+    FILE *f = px ? fopen(path, "wb") : NULL;
+    if (f) {
+        glFinish();
+        glReadPixels(0, 0, SCREEN_W, SCREEN_H, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        for (int i = 0; i < SCREEN_W * SCREEN_H; i++) memmove(px + i * 3, px + i * 4, 3);
+        fprintf(f, "P6\n%d %d\n255\n", SCREEN_W, SCREEN_H);
+        fwrite(px, 3, SCREEN_W * SCREEN_H, f);
+        fclose(f);
+        pk_logf("[FOTO] %s", path);
+        s_n++;
+    }
+    free(px);
+}
+
+/* --- teste automatico: o que nao aparece sozinho no log --- */
+static void tour_photo(int k)
+{
+    uint8_t *px = (uint8_t *)malloc(SCREEN_W * SCREEN_H * 4), *q = px ? (uint8_t *)malloc(PK_QOI_MAX(SCREEN_W, SCREEN_H)) : NULL;
+    if (q) {
+        char path[80];
+        glFinish();
+        glReadPixels(0, 0, SCREEN_W, SCREEN_H, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        int lo = 255, hi = 0, n = pk_qoi_encode(px, SCREEN_W, SCREEN_H, q);
+        for (int i = 0; i < SCREEN_W * SCREEN_H; i += 37) { int v = px[i * 4 + 1]; if (v < lo) lo = v; if (v > hi) hi = v; }
+        snprintf(path, sizeof(path), TOUR_SHOTS "/%s_%02d_%d.qoi", pk_tour_res(g_tour.pass), g_tour.seg + 1, k);
+        FILE *f = fopen(path, "wb");
+        int ok = f && fwrite(q, 1, (size_t)n, f) == (size_t)n;
+        if (f) fclose(f);
+        pk_logf("[TESTE] foto %s: %s", hi - lo > 40 ? "com imagem" : "lisa ou escura", ok ? path : "nao gravou");
+    }
+    free(q);
+    free(px);
+}
+
+static void tour_mem(void)
+{
+    struct mallinfo mi = mallinfo();
+    snprintf(g_tour.note, sizeof(g_tour.note), "   memoria: heap %u de 128 MB em uso, vram livre %u KB", (unsigned)mi.uordblks >> 20, (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10));   /* no Vita3K o numero da vram nao vale */
+}
+
+static int tour_title(PkWidgetSys *ws, const char *what)   /* 1 = o titulo da moldura esta na tela */
+{
+    PkWNode *r = pk_widget_find(ws, "HeadingRoot"), *t = r ? pk_widget_find_in(r, "HeadingTextBlock") : NULL;
+    if (!t || r->vis == 1 || !t->text || !t->text[0]) return 0;
+    pk_logf("[TESTE] titulo da moldura (%s): %s", what, t->text);
+    return 1;
+}
+
+/* no fim de cada quadro do mundo, durante o teste */
+static void tour_probe(PkChobi *c, PkWidgetSys *shared, PkGameMenu *gm, int menu_open)
+{
+    static int s_gen = -1, s_seen, s_shot, s_save;
+    static float s_next;
+    const PkTourSeg *sg = pk_tour_seg(&g_tour);
+    if (!sg || !g_tour.entered) return;
+    if (s_gen != g_tour.gen) { s_gen = g_tour.gen; s_seen = s_shot = s_save = 0; s_next = 10.0f; }
+    if (!(s_seen & 1) && g_tour.t > 5.0f) {
+        int w, h;
+        pk_post_size(&w, &h);
+        s_seen |= 1;
+        pk_logf("[TESTE] cena %s: %dx%d", w == (g_tour.pass ? 960 : 720) ? "na resolucao pedida" : "em OUTRA resolucao", w, h);
+    }
+    if (!(s_seen & 2) && shared) {   /* legenda: SkewAmount 0,15 e halo do MI_FontGlow_Outline */
+        PkWNode *n = pk_widget_find(shared, "TextBlock_1Line"), *n2 = pk_widget_find(shared, "TextBlock_2Line_0");
+        for (int i = 0; i < 2; i++, n = n2)
+            if (n && n->text && n->text[0] && n->skew > 0.1f && n->glow >= 1.0f && !(s_seen & 2)) {
+                s_seen |= 2;
+                pk_logf("[TESTE] legenda inclinada (%.2f) com contorno (%.1f)", (double)n->skew, (double)n->glow);
+            }
+    }
+    if (!(s_seen & 4) && g_sw.mg && g_sw.mg->board_ui && c->text) {
+        PkWNode *a = pk_widget_find(&g_sw.mg->board_ui->ws, "Score_Fam"), *b = pk_widget_find(&g_sw.mg->board_ui->ws, "Score_Player");
+        a = a ? pk_widget_find_in(a, "TextBlock_Name") : NULL;
+        b = b ? pk_widget_find_in(b, "TextBlock_Name") : NULL;
+        const char *x = pk_text_get(c->text, "SYS_05BTN_BOARD_000"), *y = pk_text_get(c->text, "SYS_05BTN_BOARD_010");
+        if (a && b && x && y && a->text && b->text) {
+            s_seen |= 4;
+            pk_logf("[TESTE] placar com %s: %s / %s", !strcmp(a->text, x) && !strcmp(b->text, y) ? "os nomes certos" : "nome errado", a->text, b->text);
+        }
+    }
+    if (!(s_seen & 8) && g_sw.pl_in_room) { s_seen |= 8; pk_logf("[TESTE] dentro do quarto da Fam"); }
+    if (!(s_seen & 16) && g_toast.st == 1) { s_seen |= 16; pk_logf("[TESTE] aviso de salvamento na tela"); }
+    if (!(s_seen & 32) && pk_trophyui_is_open()) { s_seen |= 32; if (pk_trophyui_ready()) pk_logf("[TESTE] lista de conquistas aberta (pausa)"); }
+    if (menu_open && !(s_seen & 64) && gm->tl_open && tour_title(&gm->tl.ws, "lista de truques")) s_seen |= 64;
+    if (menu_open && !(s_seen & 128) && gm->set_open && tour_title(&gm->set.ws, "configuracoes")) s_seen |= 128;
+    if ((sg->flags & (PK_TF_DOOR | PK_TF_KEY)) == PK_TF_DOOR && g_tour.t > 6.0f && s_save < 2) {
+        /* gravacao de verdade, pela mesma thread do jogo, num arquivo so do teste */
+        static PkSave s_sv;
+        if (!s_save) {
+            s_save = 1;
+            s_sv = g_save;
+            s_sv.coins = 777;
+            s_sv.total_xp = 12345;
+            s_sv.endings_mask = 0x2A;
+            g_toast_base = pk_saver_done();
+            g_toast_req = 1;
+            pk_saver_write(&s_sv, TOUR_SAVE);
+        } else if (g_tour.t > 12.0f) {
+            PkSave r;
+            s_save = 2;
+            pk_saver_wait();
+            int e = pk_save_load(&r, TOUR_SAVE), same = !e && r.coins == 777 && r.total_xp == 12345 && r.endings_mask == 0x2A &&
+                    r.game_level == s_sv.game_level && r.srch_on == s_sv.srch_on && r.srch_left == s_sv.srch_left && !pk_saver_error();
+            pk_logf("[TESTE] save de teste %s (%d)", same ? "gravado e relido igual" : "DIFERENTE do gravado", e);
+            pk_save_delete(TOUR_SAVE);
+        }
+    }
+    if (g_tour.t >= s_next) {
+        s_next += sg->flags || sg->script ? 20.0f : 45.0f;
+        tour_photo(s_shot++);
+        g_tour.prev = 0;      /* a foto nao conta como travada */
+        pk_hitch_reset();
+    }
+}
+
 int main(void) {
     pk_log_init();
     pk_logf("[PK] PUKEY GODDESS VITA - boot");
@@ -2655,6 +2978,9 @@ int main(void) {
 
     scePowerSetArmClockFrequency(444);
     scePowerSetGpuClockFrequency(222);
+    if (scePowerGetGpuXbarClockFrequency() < 166) scePowerSetGpuXbarClockFrequency(166);   /* medido em 25/12 sem plugin: vinha em 111 */
+    pk_logf("[PERF] clocks: arm %d, bus %d, gpu %d, xbar %d MHz", scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(),
+            scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency());
 
     /* O decodificador do AvPlayer no Vita real precisa de memoria fisicamente contigua (CDRAM/phycont):
      * com vglInit o vitaGL fica com toda a CDRAM e phycont e o player nunca fica ativo.
@@ -2662,10 +2988,14 @@ int main(void) {
     /* os 128 KB padrao estouram com ~250 desenhos numa cena do GXM: era a queda do Vita3K no 1o quadro do "Novo jogo"
      * (leitura em 0x280 ou heap corrompido, conforme a rodada) */
     vglSetVDMBufferSize(512 * 1024);
+    /* Memoria das janelas do sistema: com limiar 0 o vitaGL fica com ela toda e nem chama sceCommonDialogUpdate (vgl_mem_init, vgl_has_cdlg_support);
+     * a janela dos trofeus era recusada com 0x800204C4. So fica livre na vez em que o conjunto precisa ser registrado */
+    const int cdlg = pk_trophy_np_check() ? 64 * 1024 * 1024 : 0;   /* acima do total = o vitaGL nao pega nada */
     vglInitWithCustomThreshold(0x800000, SCREEN_W, SCREEN_H, 16 * 1024 * 1024, 32 * 1024 * 1024,
-                               16 * 1024 * 1024, 0, SCE_GXM_MULTISAMPLE_NONE);
+                               16 * 1024 * 1024, cdlg, SCE_GXM_MULTISAMPLE_NONE);
     vglWaitVblankStart(GL_TRUE);
     if (pk_shlab_run()) { pk_log_flush(); sceKernelExitProcess(0); return 0; }
+    pk_trophy_np_open();
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
     glViewport(0, 0, SCREEN_W, SCREEN_H);
@@ -2715,6 +3045,7 @@ int main(void) {
         if (pk_font_load(&f_glyph, "promptfont/promptfont", PK_PAK, PK_CONV_FONT) == 0) fam_glyph.faces[fam_glyph.nfaces++] = &f_glyph;
         pk_settings_load(&g_user, PK_SETTINGS_FILE);
         apply_user_audio(&g_user);
+        pk_trophyui_init("app0:trophy.bin");
         int lang = g_user.v[PK_SET_LANGUAGE];
         if (!pk_settings_lang_supported(lang)) lang = PK_LANG_DEFAULT;
         if (have_ios) load_language(&text, &ios, lang);
@@ -2827,10 +3158,13 @@ int main(void) {
                     g_debug_door = strstr(m, "+porta") != NULL;
                     g_debug_skip = strstr(m, "+pula") != NULL;
                     g_debug_tilt = strstr(m, "+tilt") != NULL;
+                    g_debug_mouth = strstr(m, "+boca") != NULL;
                     g_debug_slow = strstr(m, "+pula6") != NULL;
                     g_debug_lang = strstr(m, "+idioma") != NULL;
+                    g_debug_trophy = !strncmp(m, "trof", 4) ? 1 : strstr(m, "+trofeu") ? 2 : 0;
                     g_debug_pause = strstr(m, "+pausa") ? strstr(m, "+pausa4") ? 2 : 1 : 0;   /* 4: na 4a vez volta ao titulo */
                     g_debug_ch = strstr(m, "+desafio") != NULL;
+                    if (strstr(m, "+foto=")) g_debug_photo = (float)atof(strstr(m, "+foto=") + 6);
                     g_debug_again = strstr(m, "+denovo") != NULL;
                     g_debug_room = strstr(m, "+quarto") != NULL;
                     if (strstr(m, "+cartas=")) snprintf(g_debug_cards, sizeof(g_debug_cards), "%.47s", strstr(m, "+cartas=") + 8);
@@ -2839,7 +3173,7 @@ int main(void) {
                     g_debug_cont = g_debug_evt[0] || g_debug_menu || !strncmp(m, "cont", 4);
                     g_debug_diff = g_debug_cont ? 7 : !strncmp(m, "hard", 4) ? 2 : !strncmp(m, "exit", 4) ? 3 : !strncmp(m, "quit", 4) ? 4 : !strncmp(m, "sett", 4) ? 5 : !strncmp(m, "lang", 4) ? 6 : !strncmp(m, "newg", 4) ? 7 : 1;
                     g_debug_title = !strncmp(m, "cred", 4) ? 1 : !strncmp(m, "dele", 4) ? 2 : !strncmp(m, "webx", 4) ? 3 : 0;
-                    if (g_debug_title) g_debug_diff = 0;
+                    if (g_debug_title || g_debug_trophy == 1) g_debug_diff = 0;
                     g_debug_help = strstr(m, "+ajuda") != NULL;
                     boot = 0;
                     pk_logf("[PK] diagnostico: abrindo a escolha de dificuldade (%s)", m);
@@ -2855,12 +3189,15 @@ int main(void) {
                 }
                 FILE *tf = fopen(PK_DATA_DIR "/passeio", "rb");
                 if (tf) {
-                    char m[16] = "", info[64];
+                    char m[64] = "";
                     m[fread(m, 1, sizeof(m) - 1, tf)] = 0;
                     fclose(tf);
                     sceIoRemove(PK_DATA_DIR "/passeio");
-                    snprintf(info, sizeof(info), "cena %s", g_user.v[PK_SET_RESOLUTION] ? "720x408" : "960x544");
-                    pk_tour_begin(&g_tour, PK_DATA_DIR "/relatorio_fps.txt", atoi(m), info);
+                    sceIoMkdir(TOUR_SHOTS, 0777);
+                    g_tour_files = tour_files_hash();
+                    pk_tour_begin(&g_tour, TOUR_REPORT, m);
+                    g_tour_stress = strstr(m, "solta") != NULL;
+                    g_bench_report = TOUR_REPORT;
                     tour_setup(&progress);
                     boot = 0;
                 }
@@ -2888,6 +3225,16 @@ int main(void) {
     /* o mundo (12,8 s no Vita real) so carrega ao entrar no jogo; sem tela de titulo, carrega ja */
     if (have_schema && !title) world = load_world(&ios, &schema, &scene, &cam);
 
+    /* conquistas: registro do aparelho, o que os saves antigos ja provam e o conjunto do sistema (pk_trophy_np.h) */
+    pk_trophy_open(PK_TROPHY_FILE);
+    pk_trophy_enable(!g_tour.on && !g_debug_bench);
+    if (!g_tour.on && !g_debug_bench) {
+        PkSave cs;
+        if (g_has_save) pk_trophy_from_save(&g_save);
+        if (save_load(&cs, PK_SAVE_CHALLENGE) == 0) pk_trophy_from_save(&cs);
+    }
+    pk_trophy_np_start();
+
     if (have_schema) pk_logf("[PF] partida: %d pacotes na fila", pk_pf_main_game());
     if (world) { pk_world_prefetch_light(world); sw_prefetch(0); }
     pk_logf("[PK] main loop (START+SELECT sai; L/R troca camera; analogicos movem)");
@@ -2901,6 +3248,8 @@ int main(void) {
         SceCtrlData pad;
         sceCtrlPeekBufferPositive(0, &pad, 1);
         if ((pad.buttons & SCE_CTRL_START) && (pad.buttons & SCE_CTRL_SELECT)) break;
+        pk_watch_beat();
+        PK_AT("entrada e logica");
         if (g_tour.on || g_debug_bench) sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);   /* sem botoes o aparelho dormiria */
         /* quadro longo (carga em partes): um toque curto podia comecar e acabar entre dois quadros -> le tambem as amostras
          * do meio (16 = ~0,27 s). Depois de uma carga grande (> 0,6 s) nao: seriam toques de outra tela */
@@ -2942,6 +3291,37 @@ int main(void) {
         old_touch = tn.reportNum;
         float tap_x = tap ? (float)td.report[0].x : -1.0f;
         float tap_y = tap ? (float)td.report[0].y * (float)PK_W_LAYOUT_H / 1088.0f : -1.0f;
+        if (g_debug_trophy == 1 && title && !boot) {
+            if (frame == 200) pk_trophy_unlock(1);
+            if (frame == 600) { pk_trophy_unlock(5); pk_trophy_unlock(20); }
+            if (frame == 1500) pressed |= SCE_CTRL_SELECT;
+            if (frame == 1900 || frame == 2100) pressed |= SCE_CTRL_RIGHT;
+            if (frame == 2400) pressed |= SCE_CTRL_CIRCLE;
+        }
+        if (g_tour.on && title && !boot && g_debug_menu && !newgame) {
+            /* teste: telas do titulo antes de entrar (uma tecla a cada 0,9 s). C/K/N = foco em Configuracoes/Creditos/Novo jogo, s = conquistas */
+            static const char k_ts[] = "..C.x...R..R..o....K..x....R..o...N..x....o...s...r..d..o....";
+            static int s_g = -1, s_i, s_f;
+            if (s_g != g_tour.gen) { s_g = g_tour.gen; s_i = s_f = 0; }
+            if (s_i < (int)sizeof(k_ts) - 1) {
+                if (frame > 40) frame = 40;   /* o piloto so aperta "Continuar" no quadro 45 */
+                if (++s_f >= 54) {
+                    char k = k_ts[s_i++];
+                    s_f = 0;
+                    if (k == 'C' || k == 'K' || k == 'N') { focus = k == 'C' ? 2 : k == 'K' ? 5 : 0; title_focus(&wsys, focus); }
+                    pressed |= k == 'x' ? SCE_CTRL_CROSS : k == 'o' ? SCE_CTRL_CIRCLE : k == 'R' ? SCE_CTRL_RTRIGGER : k == 's' ? SCE_CTRL_SELECT
+                             : k == 'r' ? SCE_CTRL_RIGHT : k == 'd' ? SCE_CTRL_DOWN : 0;
+                    if (set_open && k == 'R') { pk_logf("[TESTE] configuracoes abertas no titulo"); tour_title(&set_menu.ws, "configuracoes"); }
+                    if (cred_open && k == 'R') tour_title(&cred.ws, "creditos");
+                    if (pk_trophyui_is_open() && k == 'r' && pk_trophyui_ready()) pk_logf("[TESTE] lista de conquistas aberta (titulo)");
+                }
+            }
+        }
+        if (pk_trophyui_is_open()) {
+            trophy_input(&pad, pressed, &tn);
+            pressed = 0;
+            tap = 0;
+        }
         if (boot || title) {
             int video_end = 0;
             /* menu do titulo: D-pad navega (pula desabilitados), X confirma (so "Novo jogo" leva ao mundo) */
@@ -2974,6 +3354,10 @@ int main(void) {
             }
             int title_ok = title && !boot && !diff_open && !cred_open && !conf_open && !set_open && !quitting && !newgame && !chobi->list;   /* titulo por tras: sem entrada */
             int new_game_go = 0;
+            if (title_ok && !pk_trophyui_is_open() && (pressed & SCE_CTRL_SELECT) && pk_trophyui_open() == 0) {
+                pressed = 0;
+                tap = 0;
+            }
             if (diff_open) {
                 int dir = (pressed & SCE_CTRL_UP) ? 1 : (pressed & SCE_CTRL_DOWN) ? 2 : (pressed & SCE_CTRL_LEFT) ? 3
                         : (pressed & SCE_CTRL_RIGHT) ? 4 : 0;
@@ -3066,7 +3450,7 @@ int main(void) {
                     int lang_changed = set_menu.cur.v[PK_SET_LANGUAGE] != g_user.v[PK_SET_LANGUAGE];
                     if (memcmp(&set_menu.cur, &g_user, sizeof(g_user)) != 0) {
                         g_user = set_menu.cur;
-                        pk_settings_save(&g_user, PK_SETTINGS_FILE);
+                        if (!g_tour.on) pk_settings_save(&g_user, PK_SETTINGS_FILE);
                         apply_user_audio(&g_user);
                         pk_logf("[PK] configuracoes aplicadas (idioma %s)", pk_settings_culture(g_user.v[PK_SET_LANGUAGE]));
                     }
@@ -3313,10 +3697,16 @@ int main(void) {
                     /* BeginPlay do mapa: tela preta segurada + WB_SharedDialogue; From=NewGame -> prologo */
                     pk_chobi_abort(chobi);
                     pk_chobi_remove_view(chobi, &wsys);
+                    chobi->is_show = 0;   /* a fala do titulo ficava "aberta" e calava a fala da porta (pk_chobi_say) no Continuar */
                     chobi->fade = 1.0f;
                     chobi->fade_dur = 0.0f;
                     chobi->bgm = chobi->bgm_to = 1.0f;
                     chobi->bgm_dur = 0.0f;
+                    pk_toast_init(&g_toast, &schema, &ios, &text, &ui_host);
+                    g_toast_req = 0;
+                    memset(&g_sw.appr, 0, sizeof(g_sw.appr));
+                    g_sw.appr_said = NULL;
+                    g_vfx_script = 0;
                     shared_ui = (PkWidgetSys *)calloc(1, sizeof(PkWidgetSys));
                     if (shared_ui) {
                         pk_widget_init(shared_ui, &schema, &ios, &text, &ui_host);
@@ -3416,6 +3806,7 @@ int main(void) {
                 }
             }
             pk_uiw_frame_end();
+            trophy_draw(title_ok, 944.0f, 532.0f);
             save_notice();
             /* o desfoque desenha num FBO: sem isto a tela fica preta no titulo (mesmo caso do fim do quadro do mundo) */
             glEnable(GL_SCISSOR_TEST);
@@ -3470,23 +3861,42 @@ int main(void) {
             ui_t_prev = ui_now;
             if (wdt > 0.1f) wdt = 0.1f;
             int to_title = 0, to_quit = 0;
+            static int s_tgen;
+            const int tour_new = s_tgen != g_tour.gen;   /* trecho novo do teste: o piloto recomeca as contagens */
+            s_tgen = g_tour.gen;
+            if (tour_new) menu_n = 0;
             static float s_dpz;   /* diagnostico +pausa: abre a cada 12 s e fecha 4 s depois */
             if (menu_open) {
                 /* jogo pausado (SetGamePaused): so o menu e a fala dele andam */
                 int mdir = (pressed & SCE_CTRL_UP) ? 1 : (pressed & SCE_CTRL_DOWN) ? 2 : (pressed & SCE_CTRL_LEFT) ? 3
                          : (pressed & SCE_CTRL_RIGHT) ? 4 : 0;
                 int tdir = (pressed & SCE_CTRL_LTRIGGER) ? -1 : (pressed & SCE_CTRL_RTRIGGER) ? 1 : 0;
+                if (g_debug_trophy == 2 && s_dpz > 1.0f && s_dpz - wdt <= 1.0f) pressed |= SCE_CTRL_SELECT;
+                if (g_debug_trophy == 2 && s_dpz > 3.0f) pk_trophyui_close();
+                if (!g_diag && (pressed & SCE_CTRL_SELECT) && gmenu.chobi.fade <= 0.0f) pk_trophyui_open();
                 int ok = (pressed & SCE_CTRL_CROSS) != 0, back = (pressed & (SCE_CTRL_CIRCLE | SCE_CTRL_START)) != 0;
-                int leave4 = g_debug_pause == 2 && menu_n == 4;
+                int leave4 = g_debug_pause == 2 && menu_n == 4, lang_to = -1;
+                static int s_lang0;
                 if ((g_debug_menu && menu_n < 3) || leave4) {
                     /* roteiro: u d l r, x, o; um passo por segundo. 1a abertura: lista de truques (niveis, navegacao);
                      * 2a: titulo -> Sim; 3a: fica aberto */
-                    static const char *const k_seq[2] = { "..x...r..x.....o..d.r.r.u..o...o", "...d.d.x..d..x" };
+                    static const char *const k_dbg[2] = { "..x...r..x.....o..d.r.r.u..o...o", "...d.d.x..d..x" };
+                    /* teste: abas das configuracoes, conquistas (s/S), japones e volta (J/P), titulo */
+                    static const char *const k_tour[2] = { "..x...r..x.....o..d.r.r.u..o...o", "..d.x..R..R..R..o...s..r..S...J.....P.....d.x..d..x" };
+                    const char *const *k_seq = g_tour.on ? k_tour : k_dbg;
                     int i0 = (int)menu_dbg_t, i1 = (int)(menu_dbg_t + wdt);
                     menu_dbg_t += wdt;
                     if (i1 > i0 && i0 < (int)strlen(k_seq[leave4 ? 1 : menu_n - 1])) {
                         char k = k_seq[leave4 ? 1 : menu_n - 1][i0];
                         if (k != '.') pk_logf("[PK] menu (diagnostico): tecla %c t=%.1f s", k, (double)ui_now * 1e-6);
+                        if (k == 'R') tdir = 1;
+                        if (k == 's') pk_trophyui_open();
+                        if (k == 'S') pk_trophyui_close();
+                        if (k == 'J') {
+                            s_lang0 = g_user.v[PK_SET_LANGUAGE];
+                            for (int i = 0; i < 15; i++) if (!strcmp(pk_settings_culture(i), strcmp(pk_settings_culture(s_lang0), "ja") ? "ja" : "en")) lang_to = i;
+                        }
+                        if (k == 'P') lang_to = s_lang0;
                         mdir = k == 'u' ? 1 : k == 'd' ? 2 : k == 'l' ? 3 : k == 'r' ? 4 : 0;
                         ok = k == 'x';
                         back = k == 'o';
@@ -3503,10 +3913,15 @@ int main(void) {
                     for (int i = 0; i < 15; i++) if (!strcmp(pk_settings_culture(i), "en")) gmenu.set.cur.v[PK_SET_LANGUAGE] = i;
                     r = PK_GMENU_SETTINGS;
                 }
+                if (lang_to >= 0 && gmenu.ws.root) {
+                    gmenu.set.cur = g_user;
+                    gmenu.set.cur.v[PK_SET_LANGUAGE] = lang_to;
+                    r = PK_GMENU_SETTINGS;
+                }
                 if (r == PK_GMENU_SETTINGS) {
                     int lang_changed = gmenu.set.cur.v[PK_SET_LANGUAGE] != g_user.v[PK_SET_LANGUAGE];
                     g_user = gmenu.set.cur;
-                    if (!g_debug_lang) pk_settings_save(&g_user, PK_SETTINGS_FILE);
+                    if (!g_debug_lang && !g_tour.on) pk_settings_save(&g_user, PK_SETTINGS_FILE);
                     apply_user_audio(&g_user);
                     pk_logf("[PK] configuracoes aplicadas (idioma %s)", pk_settings_culture(g_user.v[PK_SET_LANGUAGE]));
                     if (lang_changed) {
@@ -3565,6 +3980,7 @@ int main(void) {
                 } else {
                     static int s_dbg;
                     static float hand_t;
+                    if (tour_new) s_dbg = 0;
                     hand_t = hand_ok ? hand_t + wdt : 0.0f;
                     pk_chobi_choice_hand_button(chobi, hand_ok);
                     int md = hand_ok ? PK_CHECK_HAND : can ? PK_CHECK_STATUS : 0;
@@ -3615,8 +4031,16 @@ int main(void) {
                          : (pressed & SCE_CTRL_RIGHT) ? 4 : 0;
                 if (g_debug_diff == 7 && chobi->choice && chobi->choice->ext) {
                     /* diagnostico (escolha do jogo principal): 8 s aberta (print), troca as bebidas 1 vez e depois aceita */
-                    static int s_mo, s_mn;
-                    if (chobi->choice->pressed >= 0 || g_sw.help.focus >= 0 || pk_chobi_modal_open(chobi)) s_mo = 0;
+                    static int s_mo, s_mn, s_mg, s_bt;
+                    if (s_mg != g_tour.gen) { s_mg = g_tour.gen; s_mo = s_mn = s_bt = 0; }
+                    if (g_sw.mg && g_sw.mg->state == PKM_PLAY_DRINK && !g_debug_help && s_bt < 480 && g_sw.glass && pk_glass_board_count(g_sw.glass)) {
+                        /* uma vez: sobe ate as garrafas (cima ate chegar), passa por elas e volta com O */
+                        int k = s_bt++;
+                        if (g_sw.help.bottle < 0 && k >= 60 && k < 240) { if (k % 20 == 0) cdir = 1; }
+                        else if (g_sw.help.bottle >= 0 && (k == 300 || k == 360)) cdir = k == 300 ? 3 : 4;
+                        else if (g_sw.help.bottle >= 0 && k == 420) pressed |= SCE_CTRL_CIRCLE;
+                    }
+                    if (chobi->choice->pressed >= 0 || g_sw.help.focus >= 0 || g_sw.help.bottle >= 0 || pk_chobi_modal_open(chobi)) s_mo = 0;
                     else if (++s_mo == PILOT_HOLD) {
                         cdir = g_debug_again ? 4 : g_sw.soul_state ? (chobi->choice->off[1] ? 3 : 4) : s_mn++ == 0 && !g_debug_menu ? 3 : 4;
                         pk_logf("[PK] escolha do jogo (diagnostico): %s", cdir == 3 ? "troca" : "aceita");
@@ -3649,6 +4073,7 @@ int main(void) {
                         if (a / 180 != b / 180) switch (b / 180 % 4) { case 1: cdir = 1; break; case 2: case 3: hok = nx = 1; break; default: hback = 1; }
                     }
                     g_sw.help.soul = g_sw.soul_state ? g_sw.soul + 1 : 0;
+                    g_sw.help.tap_bottle = tap && g_sw.glass ? bottle_under(g_sw.glass, g_sw.cam_m, PK_MAIN_FOV, tap_x, tap_y) : -1;
                     if (pk_help_tick(&g_sw.help, g_sw.mg, g_sw.hud, chobi, wdt, cdir, hok, hback, tap, tap_x, tap_y)) {
                         cdir = nx = tap = 0;
                         pressed &= ~(unsigned)(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE);
@@ -3753,16 +4178,16 @@ int main(void) {
                 if (g_debug_diff == 7 && chobi->choice && chobi->choice->pressed < 0 && frame % 600 == 0)
                     pk_logf("[PK] escolha aberta (diagnostico) t=%.1f s, %d comandos de desenho", (double)sceKernelGetProcessTimeWide() * 1e-6,
                             chobi->choice->ws.ndraws);
-                pk_chobi_update(chobi, wdt, nx);
-                sw_board_tick(&g_sw, wdt);   /* placar: tambem fora do modo de busca (HideBoard no inicio do prologo) */
-                sw_main_tick(&g_sw, wdt);
-                sw_prep_tick(&g_sw);
-                sw_warm_tick(&g_sw);
-                sw_soul_tick(&g_sw, wdt);
+                PK_AT("pk_chobi_update"); pk_chobi_update(chobi, wdt, nx);
+                PK_AT("sw_board_tick"); sw_board_tick(&g_sw, wdt);   /* placar: tambem fora do modo de busca (HideBoard no inicio do prologo) */
+                PK_AT("sw_main_tick"); sw_main_tick(&g_sw, wdt);
+                PK_AT("sw_prep_tick"); sw_prep_tick(&g_sw);
+                PK_AT("sw_warm_tick"); sw_warm_tick(&g_sw);
+                PK_AT("sw_soul_tick"); sw_soul_tick(&g_sw, wdt);
                 sw_keys_tick(&g_sw);
                 sw_paintings_tick(&g_sw);
                 sw_rabbits_tick(&g_sw, wdt);
-                sw_glass_tick(&g_sw, wdt, g_sw.cam_m);
+                PK_AT("sw_glass_tick"); sw_glass_tick(&g_sw, wdt, g_sw.cam_m);
             }
             int relaunch = 0;
             if (g_sw.mg && (g_sw.mg->want_title || g_sw.mg->want_retry)) {
@@ -3779,8 +4204,9 @@ int main(void) {
                         g_save.game_level, g_save.cleared_round + 1, g_save.coins);
             }
             if (g_tour.on) {
-                if (to_title) { pk_tour_next(&g_tour, "a rodada acabou antes"); }
+                if (to_title) { tour_mem(); pk_tour_next(&g_tour, "a rodada acabou antes"); }
                 else if (pk_tour_frame(&g_tour, ui_now, tour_phase(chobi))) {
+                    tour_mem();
                     pk_tour_next(&g_tour, "tempo completo");
                     to_title = 1;
                 }
@@ -3788,6 +4214,9 @@ int main(void) {
             }
             if (to_title) {
                 /* OpenLevel(titulo): solta o jogo e refaz o WB_Title (as animacoes de saida mexeram nele) */
+                pk_toast_free(&g_toast);
+                g_toast_req = g_vfx_script = 0;
+                voice_effect_tick(0);
                 if (shared_ui) {
                     pk_chobi_remove_view(chobi, shared_ui);
                     pk_widget_free(shared_ui);
@@ -3940,6 +4369,7 @@ int main(void) {
                 if (!menu_open && pdt > 0.0f) sw_footstep(&g_sw, g_sw.pl.moved - was, pdt);
             }
             sw_volumes(&g_sw, chobi);
+            if (!menu_open) sw_approach_tick(&g_sw, chobi, shared_ui, pdt);
             if (g_sw.guide[0] && g_sw.guide_hide_on_move && g_sw.pl.moved - g_sw.guide_moved > 10.0f) {
                 g_sw.guide[0] = 0;
                 if (g_sw.it) pk_interact_guide(g_sw.it, NULL);
@@ -4027,6 +4457,9 @@ int main(void) {
         int fam_movie = !full_movie && !comic_movie && !skill_movie;
         static int s_skill_gen, s_full_gen;
         static unsigned int s_full_t0;
+        static int s_vkind;              /* de que tela e o quadro que o decodificador mostra (1 = Fam) */
+        static PkVideoFrame s_famk;      /* Fam atras do video da carta (no original outro player, MP_MainGame_Runskill_Video); APROXIMACAO: parada */
+        PK_AT("video");
         pk_hitch_mark(PK_HP_LOGIC);
         /* Fam: video do ultimo PlayFamAnim (STANDBY padrao em loop ate o 1o); o mesmo video pedido de novo recomeca */
         const char *fam_path = g_sw.fam[0] ? g_sw.fam : PK_FAM_STANDBY;
@@ -4037,6 +4470,7 @@ int main(void) {
             (strcmp(video_path, want) || (fam_movie && video_gen != g_sw.fam_gen) ||
              (full_movie && s_full_gen != g_sw.full_gen) ||
              (skill_movie && s_skill_gen != g_sw.skill_gen))) {
+            if (skill_movie && s_vkind == 1 && pk_video_keep(&s_famk) != 0) { s_famk.tex = 0; pk_logf("[VIDEO] Fam some durante o video da carta (AvPlayer)"); }
             pk_video_close();
             video_path = want;
             if (skill_movie) s_skill_gen = g_sw.skill_gen;
@@ -4065,13 +4499,38 @@ int main(void) {
             else s_paused = vf;
             if (fam_movie && vf.tex && !vf.stale && video_gen == g_sw.fam_gen) s_hold_gen = g_sw.fam_gen;
             /* ate o 1o quadro do clipe novo fica o ultimo do anterior, mas so se os dois forem da mesma tela */
-            static int s_vkind;
             int vkind = full_movie ? 4 : comic_movie ? 3 : skill_movie ? 2 : 1;
             if (!vf.stale && vf.tex) s_vkind = vkind;
+            if (s_famk.tex && !skill_movie && (!fam_movie || (!vf.stale && vf.tex))) { pk_video_keep(NULL); s_famk.tex = 0; }
             else if (s_vkind != vkind) vf.tex = 0;
             if (skill_movie && g_sw.mg && vf.tex && !vf.stale && s_skill_gen == g_sw.skill_gen && !g_sw.mg->tf.first) {
                 g_sw.mg->tf.first = 1;
                 g_sw.mg->tf.video_s = pk_video_length();
+            }
+            {   /* fluidez do video da carta: quanto cada quadro (41,7 ms) ficou na tela */
+                static int s_fn, s_fi = -1, s_ft, s_fk;
+                static uint64_t s_f0, s_fl;
+                static uint32_t s_fmax, s_fmin;
+                if (skill_movie && !vf.stale && vf.tex) {
+                    s_ft++;
+                    if (vf.frame != s_fi) {
+                        if (!s_fn) { s_f0 = hnow; s_fmax = 0; s_fmin = ~0u; s_ft = 0; }
+                        else {
+                            uint32_t d = (uint32_t)(hnow - s_fl);
+                            if (d > s_fmax) s_fmax = d;
+                            if (d < s_fmin) s_fmin = d;
+                        }
+                        s_fi = vf.frame;
+                        s_fk = s_ft;
+                        s_fl = hnow;
+                        s_fn++;
+                    }
+                } else if (!skill_movie && s_fn) {
+                    if (s_fn > 1) pk_logf("[VIDEO] carta: %d quadros em %.2f s, cada um na tela de %u a %u ms; jogo a %.1f FPS", s_fn, (double)(s_fl - s_f0) * 1e-6,
+                                          (unsigned)s_fmin / 1000, (unsigned)s_fmax / 1000, s_fk * 1e6 / (double)(s_fl - s_f0 + 1));
+                    s_fn = 0;
+                    s_fi = -1;
+                }
             }
             /* fim do video da Fam ou do truque sem loop (OnEndReached -> HandleFinished) */
             if (skill_movie && !vplaying && vf.tex && !g_sw.skill_done && s_skill_gen == g_sw.skill_gen) g_sw.skill_done = 1;
@@ -4095,8 +4554,14 @@ int main(void) {
             static float s_vr[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
             if (fam_movie && vf.tex && !vf.stale) pk_famrect(video_path, s_vr);   /* stale: ainda e o clipe anterior */
             pk_world_set_video_rect(world, s_vr);
-            pk_world_set_video(world, PK_FAM_MATERIAL, (!fam_movie || g_sw.fam_fb_on || g_sw.fam_hidden) ? 0 : vf.tex, vf.u1, vf.v1);
+            const PkVideoFrame *wf = s_famk.tex ? &s_famk : &vf;
+            pk_world_set_video(world, PK_FAM_MATERIAL, ((!fam_movie && !s_famk.tex) || g_sw.fam_fb_on || g_sw.fam_hidden) ? 0 : wf->tex, wf->u1, wf->v1);
+            static uint64_t s_mt;
+            PK_AT("boca"); sw_mouth_tick(&g_sw, &vf, video_path, fam_movie && !g_sw.fam_fb_on && !g_sw.fam_hidden, menu_open || !s_mt ? 0.0f : (float)(hnow - s_mt) * 1e-6f);
+            s_mt = hnow;
+            voice_effect_tick(g_sw.mg ? g_sw.mg->game_level : 0);
         }
+        PK_AT("luz e pos");
         pk_hitch_mark(PK_HP_VIDEO);
         pk_uiw_frame_begin();
         uint64_t t0 = sceKernelGetProcessTimeWide();
@@ -4111,7 +4576,8 @@ int main(void) {
         uint64_t b_t = 0;
         if (g_bench.on) { glFinish(); b_t = sceKernelGetProcessTimeWide(); }
         pk_uimask_enable(!(g_bench.on && (g_bench.flags & BF_UIFULL)));
-        pk_post_set_low(g_bench.on ? (g_bench.flags & BF_LOW) != 0 : g_user.v[PK_SET_RESOLUTION] != 0);
+        pk_post_set_low(g_bench.on ? (g_bench.flags & BF_LOW) != 0 : g_tour.on ? !g_tour.pass : g_user.v[PK_SET_RESOLUTION] != 0);
+        PK_AT("mundo");
         if (world) pk_world_draw(world, m, fov, (float)SCREEN_W / (float)SCREEN_H);
         draw_us_sum += sceKernelGetProcessTimeWide() - t0;
         if (g_bench.on) {
@@ -4121,6 +4587,7 @@ int main(void) {
             b_gpu = (uint32_t)(t - b_t);
             b_t = t;
         }
+        PK_AT("interface");
         pk_hitch_mark(PK_HP_WORLD);
         /* fade de camera (abaixo da UI), fala (WB_SharedDialogue) e quadrinhos (WB_ComicEvent) */
         if (chobi->fade > 0.0f) {
@@ -4160,6 +4627,13 @@ int main(void) {
                 pk_uiw_draw(ly[i], 0, 0, 0);
             }
         }
+        if (world) {   /* salvamento automatico: aviso quando o arquivo esta no cartao */
+            static uint64_t s_tt;
+            uint64_t tn = sceKernelGetProcessTimeWide();
+            if (g_toast_req && pk_saver_done() != g_toast_base) { g_toast_req = 0; pk_toast_show(&g_toast); }
+            if (pk_toast_tick(&g_toast, s_tt ? (float)(tn - s_tt) * 1e-6f : 0.0f)) pk_uiw_draw(&g_toast.ws, 0, 0, 0);
+            s_tt = tn;
+        }
         if (g_diag && mip_chains > 0) {
             glEnable(GL_SCISSOR_TEST);
             glScissor(SCREEN_W - 28, SCREEN_H - 28, 20, 20);
@@ -4168,7 +4642,11 @@ int main(void) {
             glDisable(GL_SCISSOR_TEST);
         }
         pk_uiw_frame_end();
+        trophy_draw(menu_open, 944.0f, 532.0f);
         save_notice();
+        photo_tick();
+        PK_AT("teste");
+        if (g_tour.on) tour_probe(chobi, shared_ui, &gmenu, menu_open);
         /* Sem um desenho na tela com o scissor ligado, nada chega a ela depois dos FBO do pk_post (ficam quadros velhos; o log
          * nao acusa). Causa exata no vitaGL desconhecida; testado no Vita3K em 2026-12-23: glDisable, ligar/desligar sem
          * desenhar e glClear sem scissor nao resolvem, este sim. Antes o quadradinho de diagnostico fazia isso sem querer */
@@ -4183,13 +4661,17 @@ int main(void) {
             pk_world_stats(world, &bs);
             b_end = pk_bench_frame(b_cpu, b_gpu, (uint32_t)(sceKernelGetProcessTimeWide() - b_t), bs.draws, bs.tris);
         }
+        PK_AT("troca de buffers");
         pk_hitch_mark(PK_HP_UI);
         frame_swap();
         pk_hitch_mark(PK_HP_SWAP);
         pk_hitch_frame();
         pk_uiw_tick();
         if (b_end) break;
-        if (frame % 300 == 299 && (unsigned)mallinfo().uordblks > MEM_HIGH) mem_trim(world, 600, "memoria alta");
+        PK_AT("limpeza de memoria");
+        if (g_tour_stress) { if (frame % 45 == 44) mem_trim(world, 30, "teste"); }   /* " solta": libera e recarrega o tempo todo */
+        else if (frame % 300 == 299 && (unsigned)mallinfo().uordblks > MEM_HIGH) mem_trim(world, 600, "memoria alta");
+        PK_AT("fim do quadro");
 
         frame++;
         fps_frames++;
@@ -4210,6 +4692,11 @@ int main(void) {
         }
     }
 
+    if (g_tour.on) {
+        pk_tour_tables(&g_tour, "INTERROMPIDO antes do fim");
+        pk_tour_out(&g_tour, tour_files_hash() == g_tour_files ? "arquivos do jogador (saves e configuracoes): intactos" : "arquivos do jogador (saves e configuracoes): MUDARAM");
+    }
+    pk_watch_stop();
     pk_pf_stop();   /* antes de soltar o mundo e os pacotes que a thread le */
     pk_video_close();
     if (menu_open) pk_gamemenu_close(&gmenu);
@@ -4218,12 +4705,15 @@ int main(void) {
     pk_widget_free(&bsys);
     pk_chobi_free(chobi);
     free(chobi);
+    pk_toast_free(&g_toast);
+    pk_mouth_free(&g_sw.mouth);
     if (shared_ui) { pk_widget_free(shared_ui); free(shared_ui); }
     pk_world_destroy(world);
     pk_collide_free(g_sw.col);
     pk_scene_free(&scene);
     if (have_ios) pk_audio_shutdown();
     pk_saver_wait();
+    pk_trophy_np_finish();
     pk_logf("[PK] exit");
     pk_log_flush(); sceKernelExitProcess(0);
     return 0;
