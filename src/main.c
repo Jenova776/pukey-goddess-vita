@@ -3007,6 +3007,7 @@ int main(void) {
     /* Memoria das janelas do sistema: com limiar 0 o vitaGL fica com ela toda e nem chama sceCommonDialogUpdate (vgl_mem_init, vgl_has_cdlg_support);
      * a janela dos trofeus era recusada com 0x800204C4. So fica livre na vez em que o conjunto precisa ser registrado */
     const int cdlg = pk_trophy_np_check() ? 64 * 1024 * 1024 : 0;   /* acima do total = o vitaGL nao pega nada */
+    pk_look_dialog_free(cdlg != 0);
     vglInitWithCustomThreshold(0x800000, SCREEN_W, SCREEN_H, 16 * 1024 * 1024, 32 * 1024 * 1024,
                                16 * 1024 * 1024, cdlg, SCE_GXM_MULTISAMPLE_NONE);
     vglWaitVblankStart(GL_TRUE);

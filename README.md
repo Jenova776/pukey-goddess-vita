@@ -40,7 +40,7 @@ See [Limitations](#limitations).
 
 ### Updating from an older version
 
-**Already converted the game with v1.0.1? Do not convert again.** Download only `pukey_vita.vpk` and install it over the old one with VitaShell.
+**Already converted the game for v1.0.1 or v1.1.0? Do not convert again.** Download only `pukey_vita.vpk` and install it over the old one with VitaShell.
 The converted files on the memory card still work and your save is kept.
 
 If Windows shows "Windows protected your PC", click *More info* and *Run anyway*: the program is not signed. You can delete the folder when you are done.

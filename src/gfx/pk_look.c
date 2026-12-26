@@ -171,7 +171,10 @@ static PkTexture g_tex[2];
 
 /* Com o conjunto de trofeus do sistema, a memoria das janelas (0x8C6000) fica fora do vitaGL (pk_trophy_np_check) e so e usada na abertura:
  * depois dela as duas tabelas ficam ali, e nao no heap. Mapeada no GXM como o vitaGL faz com o heap (vgl_mem_init). Sem trofeus o bloco
- * ja e do vitaGL e o pedido falha: vale o heap */
+ * ja e do vitaGL e NAO se pode nem pedir: no Vita real o aparelho inteiro travava aqui (issue 1 do GitHub, v1.1.0 sem o NoTrpDrm). Vale o heap */
+static int g_dialog_free;
+void pk_look_dialog_free(int on) { g_dialog_free = on; }
+
 static void pool_from_dialog(void)
 {
     void *p = NULL;
@@ -191,7 +194,11 @@ static void pool_from_dialog(void)
 void pk_look_reserve(void)
 {
     static int s_tried;
-    if (!s_tried) { s_tried = 1; pool_from_dialog(); }
+    if (!s_tried) {
+        s_tried = 1;
+        if (g_dialog_free) pool_from_dialog();
+        else pk_logf("[LOOK] tabelas de cor no heap (a memoria das janelas e do vitaGL)");
+    }
     for (int i = 0; i < 2; i++) if (!g_pool[i]) g_pool[i] = malloc(STRIP_SIZE);
     if (!g_pool[0] || !g_pool[1]) pk_logf("[LOOK] sem memoria para reservar as tabelas de cor");
 }

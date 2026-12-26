@@ -52,6 +52,8 @@ static int read_pktx(const char *fn, uint8_t **out, size_t *size, int sliced)
     return 0;
 }
 
+static void dxt_upload(GLuint tex, int dxt1, int w, int h, const uint8_t *px, size_t n, PkTexture *out);
+
 /* sobe e libera o arquivo lido */
 static int upload_pktx(const char *path, uint8_t *b, size_t size, PkTexture *out)
 {
@@ -68,8 +70,7 @@ static int upload_pktx(const char *path, uint8_t *b, size_t size, PkTexture *out
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     if (h[2] == 1 || h[2] == 5)
-        glCompressedTexImage2D(GL_TEXTURE_2D, 0, h[2] == 1 ? GL_COMPRESSED_RGB_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT,
-                               (GLsizei)h[3], (GLsizei)h[4], 0, (GLsizei)h[5], data);
+        dxt_upload(tex, h[2] == 1, (int)h[3], (int)h[4], data, h[5], out);
     else
         glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, (GLsizei)h[3], (GLsizei)h[4], 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, data);
     free(b);
@@ -213,6 +214,25 @@ static int build_chain(GLuint tex, int dxt1, uint8_t **host, const size_t *sz, i
         lh = lh > 1 ? lh / 2 : 1;
     }
     return attach_chain(tex, chain, n, w, h, out);
+}
+
+/* DXT de um nivel, na textura ja criada; px pode ser liberado na volta. Com os 2 lados potencia de 2 o vitaGL reordena na GPU lendo de px sem
+ * esperar: liberar px logo depois dava lixo ou imagem vazia no Vita real (almas do menu de pausa, 25/12), nunca no Vita3K. Aqui a CPU reordena. */
+static void dxt_upload(GLuint tex, int dxt1, int w, int h, const uint8_t *px, size_t n, PkTexture *out)
+{
+    const GLenum f = dxt1 ? GL_COMPRESSED_RGB_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+    const int pot = is_pot(w) && is_pot(h);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    if (pot && w >= 4 && h >= 4) {
+        static const uint8_t dummy[16];
+        uint8_t *host = (uint8_t *)px;
+        glCompressedTexImage2D(GL_TEXTURE_2D, 0, f, 4, 4, 0, dxt1 ? 8 : 16, dummy);
+        int rc = build_chain(tex, dxt1, &host, &n, 1, w, h, out);
+        if (rc == 0) return;
+        pk_logf("[TEX] textura %dx%d: reordenar na CPU falhou (%d), vai pela GPU", w, h, rc);
+    }
+    glCompressedTexImage2D(GL_TEXTURE_2D, 0, f, w, h, 0, (GLsizei)n, px);
+    if (pot) sceGxmTransferFinish();
 }
 
 int pk_texture_load(PkIoStore *ios, const char *path, int max_dim, PkTexture *out) {
@@ -414,7 +434,7 @@ static int pack_load(const TexPack *p, const char *path, PkTexture *out)
         }
     } else {
         if (e->dxt1 == 2) glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, e->w, e->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, d);
-        else glCompressedTexImage2D(GL_TEXTURE_2D, 0, f, e->w, e->h, 0, (GLsizei)e->size, d);
+        else dxt_upload(tex, e->dxt1 == 1, e->w, e->h, d, e->size, out);
         free(d);
     }
     out->gl_id = tex;
@@ -544,7 +564,7 @@ int pk_texture_load_ex(PkIoStore *ios, const char *path, int max_dim, int mips, 
                 }
             }
             if (lv == 0 && !chain_mode) {
-                glCompressedTexImage2D(GL_TEXTURE_2D, 0, f, qw, qh, 0, (GLsizei)qbytes, pixels);
+                dxt_upload(tex, f == GL_COMPRESSED_RGB_S3TC_DXT1_EXT, qw, qh, pixels, qbytes, out);
             } else {   /* chain_mode: guarda e monta depois (nivel 0 inclusive) */
                 hostmip[lv] = (uint8_t *)malloc(qbytes);
                 if (!hostmip[lv]) { free(small); free(bulkbuf); break; }
@@ -581,8 +601,7 @@ int pk_texture_load_ex(PkIoStore *ios, const char *path, int max_dim, int mips, 
             /* sem cadeia: sobe so o nivel 0 pelo caminho normal do vitaGL */
             pk_logf("[TEX] %s: cadeia de mips falhou (%d, %d de %d niveis), sem mipmap", path, rc, levels, want);
             if (hostmip[0])
-                glCompressedTexImage2D(GL_TEXTURE_2D, 0, dxt1 ? GL_COMPRESSED_RGB_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT,
-                                       mp->w, mp->h, 0, (GLsizei)hostsz[0], hostmip[0]);
+                dxt_upload(tex, dxt1, mp->w, mp->h, hostmip[0], hostsz[0], out);
             levels = 1;
         }
         glBindTexture(GL_TEXTURE_2D, tex);
@@ -689,8 +708,7 @@ int pk_texture_load_array(PkIoStore *ios, const char *path, int max_dim, PkTextu
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                glCompressedTexImage2D(GL_TEXTURE_2D, 0, dxt1 ? GL_COMPRESSED_RGB_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT,
-                                       nw, nh, 0, (GLsizei)nbytes, small);
+                dxt_upload(o->gl_id, dxt1, nw, nh, small, nbytes, o);
                 free(small);
                 o->w = nw;
                 o->h = nh;

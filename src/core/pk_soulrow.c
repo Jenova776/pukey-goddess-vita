@@ -21,21 +21,15 @@ static const char *loc(const PkMainGame *m, const char *key)
     return t ? t : "";
 }
 
+/* NativeTick do botao 0x144e61c20: SetBrushResourceObject(sprite do quadro). O Slate usa BakedSourceUV + BakedSourceDimension, que nos sprites
+ * de Texture_Menu e a textura inteira, e nao o contorno justo do BakedRenderData (que o PkSprite guarda): com ele a alma saia esticada */
 static void show_frame(PkSoulRow *r, PkWidgetSys *ws, int i, int f)
 {
     const PkSprite *sp = &r->fb[i].spr[r->fb[i].frame[f]];
-    float lo[2] = { 1e9f, 1e9f }, hi[2] = { -1e9f, -1e9f };
-    for (int v = 0; v < 6; v++)
-        for (int k = 0; k < 2; k++) {
-            if (sp->v[v][2 + k] < lo[k]) lo[k] = sp->v[v][2 + k];
-            if (sp->v[v][2 + k] > hi[k]) hi[k] = sp->v[v][2 + k];
-        }
     PkWBrush *b = &r->im[i]->brush;
     if (!b->res || strcmp(b->res, sp->tex)) pk_widget_set_brush_texture(ws, r->im[i], sp->tex, 96.0f, 108.0f);
-    b->uv[0] = lo[0];
-    b->uv[1] = lo[1];
-    b->uv[2] = hi[0];
-    b->uv[3] = hi[1];
+    b->uv[0] = b->uv[1] = 0.0f;
+    b->uv[2] = b->uv[3] = 1.0f;
     b->has_uv = 1;
     r->cur[i] = f;
 }

@@ -143,6 +143,8 @@ int   pk_look_has(const PkPostParams *p, int n);
 void  pk_look_draw(const PkPostParams *p, int n, unsigned src, unsigned scene, const unsigned aux[3]);
 void  pk_look_free(void);
 /* reserva unica das 2 LUTs em tira (8 MB), no boot: com o heap picotado depois de horas de jogo, 4 MB seguidos podem nao existir mais */
+/* 1 = o vitaGL deixou livre a memoria das janelas do sistema (so com os trofeus do sistema); chamar antes de pk_look_reserve */
+void  pk_look_dialog_free(int on);
 void  pk_look_reserve(void);
 int   pk_look_level(void);   /* visual carregado (0 = nenhum) */
 extern int pk_look_all;

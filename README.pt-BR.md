@@ -40,7 +40,7 @@ Funcionam a abertura, o título, o prólogo, as partidas dos 5 níveis, a explor
 
 ### Atualizando de uma versão anterior
 
-**Já converteu o jogo com a v1.0.1? Não converta de novo.** Baixe só o `pukey_vita.vpk` e instale por cima do antigo pelo VitaShell.
+**Já converteu o jogo para a v1.0.1 ou v1.1.0? Não converta de novo.** Baixe só o `pukey_vita.vpk` e instale por cima do antigo pelo VitaShell.
 Os arquivos convertidos que estão no cartão continuam valendo e o save é mantido.
 
 Se o Windows mostrar "O Windows protegeu o computador", clique em *Mais informações* e *Executar assim mesmo*: o programa não é assinado. No fim, a
